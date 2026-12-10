@@ -1,0 +1,106 @@
+name: Store listing materials
+on:
+  push:
+    branches: [v1.4-msix]
+    paths: ['.github/workflows/store-screenshots.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile the same Store UI
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force materials | Out-Null
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:materials/PLFinder.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll PLFinder.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
+          & .\store\GenerateAssets.ps1
+          Copy-Item store\Assets\*.png materials
+          Get-FileHash materials\PLFinder.exe | Format-List | Out-File materials\SHA256.txt
+      - name: Capture actual running Windows Forms app
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Display {
+            [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+            public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)] public string dmDeviceName;
+              public short dmSpecVersion,dmDriverVersion,dmSize,dmDriverExtra;
+              public int dmFields,dmPositionX,dmPositionY,dmDisplayOrientation,dmDisplayFixedOutput;
+              public short dmColor,dmDuplex,dmYResolution,dmTTOption,dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)] public string dmFormName;
+              public short dmLogPixels;
+              public int dmBitsPerPel,dmPelsWidth,dmPelsHeight,dmDisplayFlags,dmDisplayFrequency,dmICMMethod,dmICMIntent,dmMediaType,dmDitherType,dmReserved1,dmReserved2,dmPanningWidth,dmPanningHeight;
+            }
+            [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool EnumDisplaySettings(string n,int i,ref DEVMODE d);
+            [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DEVMODE d,int flags);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out RECT r);
+            [StructLayout(LayoutKind.Sequential)] public struct RECT {public int Left,Top,Right,Bottom;}
+            public static bool SetSize() {
+              foreach (int width in new int[]{1920,1600,1366,1440}) {
+                for(int i=0;;i++) {
+                  DEVMODE d=new DEVMODE(); d.dmSize=(short)Marshal.SizeOf(typeof(DEVMODE));
+                  if(!EnumDisplaySettings(null,i,ref d)) break;
+                  if(d.dmPelsWidth==width && d.dmPelsHeight>=768 && d.dmBitsPerPel>=24 && ChangeDisplaySettings(ref d,0)==0) return true;
+                }
+              }
+              return false;
+            }
+          }
+          '@
+          $p=$null; $back=$null; $bmp=$null; $g=$null
+          try {
+            $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            if ($b.Width -lt 1366 -or $b.Height -lt 768) { [Display]::SetSize() | Out-Null; Start-Sleep -Seconds 2 }
+            $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            if ($b.Width -lt 1366 -or $b.Height -lt 768) { throw "Desktop too small: $($b.Width)x$($b.Height)" }
+            # Neutral backdrop only, no extra marketing or fake application controls.
+            $back=New-Object System.Windows.Forms.Form
+            $back.FormBorderStyle='None'; $back.StartPosition='Manual'; $back.Bounds=$b
+            $back.BackColor=[System.Drawing.Color]::FromArgb(66,78,91)
+            $back.ShowInTaskbar=$false; $back.Show()
+            [System.Windows.Forms.Application]::DoEvents()
+            $p=Start-Process (Resolve-Path materials\PLFinder.exe) -PassThru
+            for($i=0;$i -lt 30;$i++){ Start-Sleep -Milliseconds 400; $p.Refresh(); if($p.MainWindowHandle -ne 0){break} }
+            if($p.MainWindowHandle -eq 0){throw 'App window not found'}
+            [Display]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+            Start-Sleep -Seconds 2
+            [System.Windows.Forms.Application]::DoEvents()
+            $bmp=New-Object System.Drawing.Bitmap($b.Width,$b.Height)
+            $g=[System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.X,$b.Y,0,0,$b.Size)
+            $r=New-Object Display+RECT
+            if(-not [Display]::GetWindowRect($p.MainWindowHandle,[ref]$r)){throw 'Window bounds unavailable'}
+            # Verify the real blue header is visible, rather than a black/headless capture.
+            $hits=0
+            for($y=[Math]::Max(0,$r.Top-$b.Y);$y -lt [Math]::Min($bmp.Height,$r.Bottom-$b.Y);$y+=3){
+              for($x=[Math]::Max(0,$r.Left-$b.X);$x -lt [Math]::Min($bmp.Width,$r.Right-$b.X);$x+=3){
+                $c=$bmp.GetPixel($x,$y)
+                if($c.R -eq 23 -and $c.G -eq 107 -and $c.B -eq 145){$hits++}
+              }
+            }
+            if($hits -lt 100){throw "Application header not visible; screenshot rejected ($hits pixels sampled)"}
+            $bmp.Save((Join-Path (Resolve-Path materials) '01_Rzeczywisty_interfejs.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+            "PASS: real app captured at $($b.Width)x$($b.Height)" | Out-File materials\CAPTURE_STATUS.txt
+          } catch {
+            "Screenshot not available: $($_.Exception.Message). Use PLFinder.exe on a trusted Windows test PC and capture its full desktop as PNG." | Out-File materials\CAPTURE_STATUS.txt
+            Write-Warning $_
+          } finally {
+            if($g){$g.Dispose()}; if($bmp){$bmp.Dispose()}; if($p -and -not $p.HasExited){$p.Kill()}; if($back){$back.Dispose()}
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amlet3D_Store_Materials
+          path: materials/
+          if-no-files-found: error
