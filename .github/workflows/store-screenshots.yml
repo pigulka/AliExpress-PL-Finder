@@ -45,6 +45,7 @@ jobs:
             [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool EnumDisplaySettings(string n,int i,ref DEVMODE d);
             [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DEVMODE d,int flags);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int cx,int cy,uint flags);
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out RECT r);
             [StructLayout(LayoutKind.Sequential)] public struct RECT {public int Left,Top,Right,Bottom;}
             public static bool SetSize() {
@@ -74,6 +75,11 @@ jobs:
             $p=Start-Process (Resolve-Path materials\PLFinder.exe) -PassThru
             for($i=0;$i -lt 30;$i++){ Start-Sleep -Milliseconds 400; $p.Refresh(); if($p.MainWindowHandle -ne 0){break} }
             if($p.MainWindowHandle -eq 0){throw 'App window not found'}
+            $r=New-Object Display+RECT
+            if(-not [Display]::GetWindowRect($p.MainWindowHandle,[ref]$r)){throw 'Window bounds unavailable'}
+            $x=$b.X+[int](($b.Width-($r.Right-$r.Left))/2)
+            $y=$b.Y+[int](($b.Height-($r.Bottom-$r.Top))/2)
+            if(-not [Display]::SetWindowPos($p.MainWindowHandle,[IntPtr]::Zero,$x,$y,0,0,0x15)){throw 'Window positioning failed'}
             [Display]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
             Start-Sleep -Seconds 2
             [System.Windows.Forms.Application]::DoEvents()
@@ -82,6 +88,7 @@ jobs:
             $g.CopyFromScreen($b.X,$b.Y,0,0,$b.Size)
             $r=New-Object Display+RECT
             if(-not [Display]::GetWindowRect($p.MainWindowHandle,[ref]$r)){throw 'Window bounds unavailable'}
+            if($r.Left -lt $b.Left -or $r.Top -lt $b.Top -or $r.Right -gt $b.Right -or $r.Bottom -gt $b.Bottom){throw 'Window clipped'}
             # Verify the real blue header is visible, rather than a black/headless capture.
             $hits=0
             for($y=[Math]::Max(0,$r.Top-$b.Y);$y -lt [Math]::Min($bmp.Height,$r.Bottom-$b.Y);$y+=3){
