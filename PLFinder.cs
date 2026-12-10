@@ -10,9 +10,9 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Reflection;
 
-[assembly: AssemblyTitle("AliExpress PL Finder")]
+[assembly: AssemblyTitle("amlet3D PL Finder")]
 [assembly: AssemblyCompany("amlet3D")]
-[assembly: AssemblyProduct("AliExpress PL Finder")]
+[assembly: AssemblyProduct("amlet3D PL Finder")]
 [assembly: AssemblyVersion("1.4.0.0")]
 [assembly: AssemblyFileVersion("1.4.0.0")]
 
@@ -38,7 +38,7 @@ namespace Amlet3D {
     internal sealed class Finder : Form {
         static readonly string[] Names = { "Polska", "Czechy", "Niemcy", "Słowacja", "Hiszpania", "Francja", "Włochy", "Wszystkie" };
         static readonly string[] Codes = { "PL", "CZ", "DE", "SK", "ES", "FR", "IT", "" };
-        static readonly Color Orange = ColorTranslator.FromHtml("#FF4713"), Dark = ColorTranslator.FromHtml("#201817"), Field = ColorTranslator.FromHtml("#342522");
+        static readonly Color Orange = ColorTranslator.FromHtml("#176B91"), Dark = ColorTranslator.FromHtml("#151D26"), Field = ColorTranslator.FromHtml("#263544");
         readonly TextBox query;
         readonly ComboBox country;
         readonly string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "amlet3D", "PLFinder", "searches.json");
@@ -49,7 +49,7 @@ namespace Amlet3D {
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
         public Finder() {
-            Text = "AliExpress PL Finder 1.4";
+            Text = "amlet3D PL Finder 1.4";
             Font = new Font("Segoe UI", 10);
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -57,11 +57,11 @@ namespace Amlet3D {
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
             BackColor = Dark; ForeColor = Color.WhiteSmoke; TopMost = true;
-            Label title = Put(new Label(), "AliExpress PL Finder", 0, 0, 242, 38);
+            Label title = Put(new Label(), "amlet3D PL Finder", 0, 0, 242, 38);
             title.Font = new Font("Segoe UI", 14, FontStyle.Bold); title.BackColor = Orange;
             title.ForeColor = Color.White; title.TextAlign = ContentAlignment.MiddleCenter;
             Label logo = Put(new Label(), "amlet3D", 242, 0, 98, 38);
-            logo.Font = new Font("Segoe UI", 11, FontStyle.Bold); logo.BackColor = ColorTranslator.FromHtml("#B92C12");
+            logo.Font = new Font("Segoe UI", 11, FontStyle.Bold); logo.BackColor = ColorTranslator.FromHtml("#124B68");
             logo.ForeColor = Color.White; logo.TextAlign = ContentAlignment.MiddleCenter;
             CheckBox pin = Put(new CheckBox(), "Na wierzchu", 12, 43, 200, 24);
             pin.Checked = true; pin.CheckedChanged += delegate { TopMost = pin.Checked; };
@@ -75,9 +75,9 @@ namespace Amlet3D {
             MakeButton("★ Zapisz", 12, 243, 100, 32, Field).Click += delegate { SaveFavorite(); };
             MakeButton("Ulubione", 120, 243, 100, 32, Field).Click += delegate { ShowSaved(true); };
             MakeButton("Historia", 228, 243, 100, 32, Field).Click += delegate { ShowSaved(false); };
-            Label note = Put(new Label(), "Sprawdź kraj wysyłki w ofercie. AliExpress\nmoże pominąć filtr magazynu.", 12, 283, 316, 43);
+            Label note = Put(new Label(), "Niezależna aplikacja. AliExpress może\npominąć filtr magazynu. Sprawdź ofertę.", 12, 283, 316, 43);
             note.ForeColor = Color.Silver;
-            Shown += delegate { int orange = 0x001347FF, white = 0x00FFFFFF;
+            Shown += delegate { int orange = 0x00916B17, white = 0x00FFFFFF;
                 try { DwmSetWindowAttribute(Handle, 35, ref orange, 4); DwmSetWindowAttribute(Handle, 36, ref white, 4); } catch (Exception) { }
                 LoadData(); query.Focus();
             };
