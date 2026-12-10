@@ -64,7 +64,7 @@ jobs:
             $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             if ($b.Width -lt 1366 -or $b.Height -lt 768) { [Display]::SetSize() | Out-Null; Start-Sleep -Seconds 2 }
             $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            if ($b.Width -lt 1366 -or $b.Height -lt 768) { throw "Desktop too small: $($b.Width)x$($b.Height)" }
+            if ($b.Width -lt 800 -or $b.Height -lt 600) { throw "Desktop too small: $($b.Width)x$($b.Height)" }
             # Neutral backdrop only, no extra marketing or fake application controls.
             $back=New-Object System.Windows.Forms.Form
             $back.FormBorderStyle='None'; $back.StartPosition='Manual'; $back.Bounds=$b
@@ -91,11 +91,19 @@ jobs:
               }
             }
             if($hits -lt 100){throw "Application header not visible; screenshot rejected ($hits pixels sampled)"}
-            $bmp.Save((Join-Path (Resolve-Path materials) '01_Rzeczywisty_interfejs.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+            # Preserve original pixels; extend neutral background to Store dimensions if needed.
+            $bmp.Save((Join-Path (Resolve-Path materials) '00_Original_capture.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+            $canvas=New-Object System.Drawing.Bitmap([Math]::Max(1366,$bmp.Width),[Math]::Max(768,$bmp.Height))
+            $cg=[System.Drawing.Graphics]::FromImage($canvas)
+            try {
+              $cg.Clear([System.Drawing.Color]::FromArgb(66,78,91))
+              $cg.DrawImageUnscaled($bmp,[int](($canvas.Width-$bmp.Width)/2),[int](($canvas.Height-$bmp.Height)/2))
+              $canvas.Save((Join-Path (Resolve-Path materials) '01_Rzeczywisty_interfejs.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+            } finally { $cg.Dispose(); $canvas.Dispose() }
             "PASS: real app captured at $($b.Width)x$($b.Height)" | Out-File materials\CAPTURE_STATUS.txt
           } catch {
             "Screenshot not available: $($_.Exception.Message). Use PLFinder.exe on a trusted Windows test PC and capture its full desktop as PNG." | Out-File materials\CAPTURE_STATUS.txt
-            Write-Warning $_
+            throw
           } finally {
             if($g){$g.Dispose()}; if($bmp){$bmp.Dispose()}; if($p -and -not $p.HasExited){$p.Kill()}; if($back){$back.Dispose()}
           }
