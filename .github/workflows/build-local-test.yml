@@ -1,0 +1,77 @@
+name: Build Local Test MSIX
+on:
+  push:
+    branches: [v1.4-msix-local-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile desktop application and package MSIX
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force package,dist | Out-Null
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:package/PLFinder.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll PLFinder.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
+          & .\store\GenerateAssets.ps1
+          Copy-Item store\Assets package\Assets -Recurse
+          [xml]$m = Get-Content store\AppxManifest.xml -Raw
+          $m.Package.Identity.Name = 'amlet3D.PLFinder.LocalTest'
+          $m.Package.Identity.Publisher = 'CN=amlet3D PL Finder Local Test'
+          $m.Package.Properties.DisplayName = 'amlet3D PL Finder TEST'
+          $m.Package.Properties.PublisherDisplayName = 'amlet3D Local Test'
+          $m.Package.Applications.Application.VisualElements.DisplayName = 'amlet3D PL Finder TEST'
+          $m.Save((Join-Path (Resolve-Path package) 'AppxManifest.xml'))
+          $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $makeappx = Get-ChildItem $sdk -Filter makeappx.exe -Recurse | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object { try { [version]$_.Directory.Parent.Name } catch { [version]'0.0' } } -Descending | Select-Object -First 1
+          if (!$makeappx) { throw 'Windows SDK MakeAppx not found' }
+          & $makeappx.FullName pack /d package /p dist\amlet3D_PL_Finder_TEST_1.4.0.0_x64.msix /o
+          if ($LASTEXITCODE -ne 0) { throw 'MSIX packing failed' }
+          # Short-lived, non-exportable signing key for local tests only.
+          $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=amlet3D PL Finder Local Test' -KeyUsage DigitalSignature -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -KeyExportPolicy NonExportable -CertStoreLocation 'Cert:\CurrentUser\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}') -NotAfter (Get-Date).AddDays(30)
+          $signtool = Join-Path $makeappx.Directory.FullName 'signtool.exe'
+          if (!(Test-Path $signtool)) { throw 'SignTool missing' }
+          $pkg = 'dist\amlet3D_PL_Finder_TEST_1.4.0.0_x64.msix'
+          try {
+            & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint /s My $pkg
+            if ($LASTEXITCODE -ne 0) { throw 'Signing failed' }
+            Export-Certificate -Cert $cert -FilePath dist\amlet3D_LocalTest.cer | Out-Null
+            $sig = Get-AuthenticodeSignature $pkg
+            if ($null -eq $sig.SignerCertificate -or $sig.SignerCertificate.Thumbprint -ne $cert.Thumbprint) { throw 'Signer mismatch' }
+            if ($sig.Status -notin @('Valid','NotTrusted','UnknownError')) { throw "Signature status: $($sig.Status)" }
+            # Verify cryptographic signature with the leaf trusted only on this disposable runner.
+            Import-Certificate -FilePath dist\amlet3D_LocalTest.cer -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
+            & $signtool verify /pa /v $pkg
+            if ($LASTEXITCODE -ne 0) { throw 'Signature verification failed' }
+            "Subject: $($cert.Subject)`nThumbprint: $($cert.Thumbprint)`nExpires: $($cert.NotAfter.ToString('o'))" | Out-File dist\CERTIFICATE.txt
+          } finally {
+            Remove-Item "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
+            Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
+          }
+          & $makeappx.FullName unpack /p dist\amlet3D_PL_Finder_TEST_1.4.0.0_x64.msix /d verify /o
+          if ($LASTEXITCODE -ne 0) { throw 'MSIX unpack verification failed' }
+          [xml]$manifest = Get-Content verify\AppxManifest.xml -Raw
+          if ($manifest.Package.Identity.Name -cne 'amlet3D.PLFinder.LocalTest' -or $manifest.Package.Identity.Publisher -cne 'CN=amlet3D PL Finder Local Test' -or $manifest.Package.Identity.Version -ne '1.4.0.0') { throw 'Identity mismatch' }
+          if ((Get-FileHash package\PLFinder.exe).Hash -ne (Get-FileHash verify\PLFinder.exe).Hash) { throw 'EXE hash mismatch' }
+          Get-FileHash dist\*.msix -Algorithm SHA256 | Format-List | Out-File dist\SHA256.txt
+          Get-FileHash dist\*.cer -Algorithm SHA256 | Format-List | Out-File dist\SHA256.txt -Append
+          @'
+          LOCAL TEST ONLY - personal test computer or disposable VM.
+          Do not install on managed/work PCs. Do not disable SmartScreen or Smart App Control.
+          Compare certificate thumbprint and SHA256 hashes with the trusted build output.
+          Import only the supplied public CER into Local Computer / Trusted People, never Trusted Root.
+          Install the MSIX using App Installer. If policy blocks it, stop.
+          After testing, uninstall the TEST app and remove the exact certificate from Trusted People.
+          Do not distribute this package publicly or upload it to Partner Center.
+          '@ | Out-File dist\README_TEST.txt -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amlet3D_PL_Finder_LOCAL_TEST_1.4.0.0
+          path: dist/
+          if-no-files-found: error
