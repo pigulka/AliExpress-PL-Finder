@@ -20,7 +20,7 @@ jobs:
           & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:package/PLFinder.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll PLFinder.cs
           if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
           # Testy generatora i migracji JSON przed pakowaniem.
-          & $csc /nologo /target:exe /platform:x64 /codepage:65001 /main:AlphaTests /out:AlphaTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll PLFinder.cs tests/AlphaTests.cs
+          & $csc /nologo /target:exe /platform:x64 /codepage:65001 /main:AlphaTests /out:AlphaTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll PLFinder.cs .\tests\AlphaTests.cs
           if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
           & .\AlphaTests.exe
           if ($LASTEXITCODE -ne 0) { throw 'Regression tests failed' }
