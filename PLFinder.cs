@@ -15,8 +15,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("amlet3D PL Finder")]
 [assembly: AssemblyCompany("amlet3D")]
 [assembly: AssemblyProduct("amlet3D PL Finder")]
-[assembly: AssemblyVersion("1.6.0.5")]
-[assembly: AssemblyFileVersion("1.6.0.5")]
+[assembly: AssemblyVersion("1.6.0.6")]
+[assembly: AssemblyFileVersion("1.6.0.6")]
 
 namespace Amlet3D {
     // Zachowanie nazw pól zapewnia zgodność z JSON z wersji PowerShell.
@@ -157,6 +157,9 @@ namespace Amlet3D {
             { "Smart Search", "Smart Search" },
             { " (ON)", " (ON)" },
             { "Motywy", "Themes" },
+            { "Ustawienia", "Settings" },
+            { "Język aplikacji / Language", "Language / Język aplikacji" },
+            { "Motyw kolorystyczny", "Color theme" },
             { "Własny motyw", "Custom theme" },
             { "Nagłówek", "Header" },
             { "Tło", "Background" },
@@ -249,7 +252,6 @@ namespace Amlet3D {
         readonly Button themeButton;
         readonly Button resetButton;
         ThemeSettings currentTheme = Themes.Preset("classic");
-        readonly ComboBox languagePicker;
         readonly Dictionary<Control,string> captions = new Dictionary<Control,string>();
         string language = UiLanguage.Resolve(null, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName);
         bool applyingLanguage;
@@ -291,7 +293,7 @@ namespace Amlet3D {
         // Testy używają wyłącznie tymczasowego pliku, nigdy danych użytkownika.
         internal Finder(string dataFile, bool testMode) {
             this.file = dataFile; this.testMode = testMode;
-            Text = "amlet3D PL Finder 1.6 RC1";
+            Text = "amlet3D PL Finder 1.6 RC2";
             Font = new Font("Segoe UI", 10);
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -305,16 +307,12 @@ namespace Amlet3D {
             Label logo = headerLogo = Put(new Label(), "amlet3D", 242, 0, 98, 38);
             logo.Font = new Font("Segoe UI", 11, FontStyle.Bold); logo.BackColor = ColorTranslator.FromHtml("#124B68");
             logo.ForeColor = Color.White; logo.TextAlign = ContentAlignment.MiddleCenter;
-            CheckBox pin = Put(new CheckBox(), "Na wierzchu", 12, 43, 166, 24);
-            themeButton = MakeButton("⚙", 181, 43, 32, 25, Field);
+            CheckBox pin = Put(new CheckBox(), "Na wierzchu", 12, 43, 260, 24);
+            themeButton = MakeButton("⚙", 296, 43, 32, 25, Field);
             themeButton.Font = new Font("Segoe UI Symbol", 11);
-            themeButton.Click += delegate { ShowThemes(); };
+            themeButton.Click += delegate { ShowSettings(); };
             captions[pin] = pin.Text;
             pin.Checked = true; pin.CheckedChanged += delegate { TopMost = pin.Checked; };
-            languagePicker = Put(new ComboBox(), "", 220, 43, 108, 25);
-            languagePicker.DropDownStyle = ComboBoxStyle.DropDownList;
-            languagePicker.Items.AddRange(new[] { "PL – Polski", "EN – English" });
-            languagePicker.AccessibleName = "PL / EN";
             Put(new Label(), "Szukany produkt", 12, 75, 310, 20);
             query = Put(new TextBox(), "", 12, 98, 316, 28); query.BackColor = Field; query.ForeColor = ForeColor;
             smartToggle = MakeButton("Smart Search  ▼", 12, 135, 316, 29, Field);
@@ -373,12 +371,6 @@ namespace Amlet3D {
             kind.SelectedIndexChanged += delegate { UpdateSmart(); };
             requirements.TextChanged += delegate { UpdateSmart(); };
             query.TextChanged += delegate { UpdateSmart(); };
-            languagePicker.SelectedIndexChanged += delegate {
-                if (applyingLanguage || languagePicker.SelectedIndex < 0) return;
-                ApplyLanguage(languagePicker.SelectedIndex == 0 ? "pl" : "en");
-                data.language = language;
-                if (storageReadable) { data.settings = ReadFilters(); SaveData(); }
-            };
             ApplyLanguage(language);
             ApplyTheme(currentTheme);
             SetSmartExpanded(false);
@@ -408,8 +400,7 @@ namespace Amlet3D {
             SuspendLayout();
             try {
                 language = value;
-                themeButton.AccessibleName = T("Motywy");
-                languagePicker.SelectedIndex = language == "pl" ? 0 : 1;
+                themeButton.AccessibleName = T("Ustawienia");
                 foreach (var pair in captions) pair.Key.Text = T(pair.Value);
                 TranslateItems(country, Names);
                 TranslateItems(kind, SmartSearch.Names);
@@ -451,19 +442,31 @@ namespace Amlet3D {
             if(root is Button) ((Button)root).UseVisualStyleBackColor=false;
             foreach(Control child in root.Controls) PaintTree(child);
         }
-        void ShowThemes() {
+        internal string CurrentLanguage { get { return language; } }
+        // Język i motyw zatwierdzamy razem; anulowanie nie zmienia zapisanych ustawień.
+        internal bool CommitSettings(string selectedLanguage, ThemeSettings selectedTheme) {
+            var oldTheme=data.theme; var oldLanguage=data.language; var oldSettings=data.settings;
+            data.theme=Themes.Normalize(selectedTheme); data.language=UiLanguage.Resolve(selectedLanguage,language); data.settings=ReadFilters();
+            if(!SaveData()) { data.theme=oldTheme; data.language=oldLanguage; data.settings=oldSettings; return false; }
+            ApplyLanguage(data.language); ApplyTheme(data.theme); return true;
+        }
+        void ShowSettings() {
             ThemeSettings original=Themes.Normalize(currentTheme);
             ThemeSettings draft=Themes.Normalize(currentTheme);
             using(Form dlg=new Form()) {
-                dlg.Text=T("Motywy"); dlg.Font=Font; dlg.AutoScaleDimensions=new SizeF(96,96); dlg.AutoScaleMode=AutoScaleMode.Dpi;
-                dlg.ClientSize=new Size(340,330); dlg.StartPosition=FormStartPosition.CenterParent;
+                dlg.Text=T("Ustawienia"); dlg.Font=Font; dlg.AutoScaleDimensions=new SizeF(96,96); dlg.AutoScaleMode=AutoScaleMode.Dpi;
+                dlg.ClientSize=new Size(340,414); dlg.StartPosition=FormStartPosition.CenterParent;
                 dlg.FormBorderStyle=FormBorderStyle.FixedDialog; dlg.MaximizeBox=false; dlg.MinimizeBox=false; dlg.TopMost=TopMost;
+                var languageLabel=new Label { Text=T("Język aplikacji / Language") }; languageLabel.SetBounds(12,12,316,22); dlg.Controls.Add(languageLabel);
+                var languagePicker=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList };
+                languagePicker.SetBounds(12,36,316,28); languagePicker.Items.AddRange(new[] { "PL – Polski", "EN – English" }); languagePicker.SelectedIndex=language=="pl"?0:1; dlg.Controls.Add(languagePicker);
+                var themeLabel=new Label { Text=T("Motyw kolorystyczny") }; themeLabel.SetBounds(12,72,316,22); dlg.Controls.Add(themeLabel);
                 var picker=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList };
-                picker.SetBounds(12,12,316,28); picker.Items.AddRange(Themes.Names.Select(x=>T(x)).ToArray()); dlg.Controls.Add(picker);
+                picker.SetBounds(12,96,316,28); picker.Items.AddRange(Themes.Names.Select(x=>T(x)).ToArray()); dlg.Controls.Add(picker);
                 var swatches=new Button[5];
                 string[] labels={"Nagłówek","Tło","Panele i pola","Przycisk wyszukiwania","Kolor tekstu"};
                 var auto=new CheckBox { Text=T("Automatyczny kontrast") };
-                auto.SetBounds(12,223,316,24); dlg.Controls.Add(auto);
+                auto.SetBounds(12,307,316,24); dlg.Controls.Add(auto);
                 bool updating=false;
                 Action refresh=delegate {
                     updating=true;
@@ -477,8 +480,8 @@ namespace Amlet3D {
                 };
                 for(int i=0;i<5;i++) {
                     int slot=i;
-                    var label=new Label { Text=T(labels[i]) }; label.SetBounds(12,50+i*34,195,26); dlg.Controls.Add(label);
-                    var btn=new Button { FlatStyle=FlatStyle.Flat }; btn.SetBounds(213,48+i*34,115,29); dlg.Controls.Add(btn); swatches[i]=btn;
+                    var label=new Label { Text=T(labels[i]) }; label.SetBounds(12,134+i*34,195,26); dlg.Controls.Add(label);
+                    var btn=new Button { FlatStyle=FlatStyle.Flat }; btn.SetBounds(213,132+i*34,115,29); dlg.Controls.Add(btn); swatches[i]=btn;
                     btn.Click+=delegate {
                         using(var color=new ColorDialog { FullOpen=true, AnyColor=true, Color=btn.BackColor }) {
                             if(color.ShowDialog(dlg)!=DialogResult.OK) return;
@@ -495,19 +498,16 @@ namespace Amlet3D {
                     refresh();
                 };
                 auto.CheckedChanged+=delegate { if(updating)return; draft.id="custom"; draft.text=auto.Checked?null:Themes.Hex(Themes.Ink(Themes.RGB(draft.background),null)); refresh(); };
-                var info=new Label { Text=T("Kolor tekstu jest korygowany, gdy kontrast jest zbyt niski.") }; info.SetBounds(12,250,316,42); dlg.Controls.Add(info);
-                var restore=new Button { Text=T("Przywróć Classic"), FlatStyle=FlatStyle.Flat }; restore.SetBounds(12,292,132,30); dlg.Controls.Add(restore);
+                var info=new Label { Text=T("Kolor tekstu jest korygowany, gdy kontrast jest zbyt niski.") }; info.SetBounds(12,334,316,42); dlg.Controls.Add(info);
+                var restore=new Button { Text=T("Przywróć Classic"), FlatStyle=FlatStyle.Flat }; restore.SetBounds(12,376,132,30); dlg.Controls.Add(restore);
                 restore.Click+=delegate { draft=Themes.Preset("classic"); refresh(); };
-                var apply=new Button { Text=T("Zastosuj"), DialogResult=DialogResult.OK, FlatStyle=FlatStyle.Flat }; apply.SetBounds(150,292,86,30); dlg.Controls.Add(apply);
-                var cancel=new Button { Text=T("Anuluj"), DialogResult=DialogResult.Cancel, FlatStyle=FlatStyle.Flat }; cancel.SetBounds(242,292,86,30); dlg.Controls.Add(cancel);
+                var apply=new Button { Text=T("Zastosuj"), DialogResult=DialogResult.OK, FlatStyle=FlatStyle.Flat }; apply.SetBounds(150,376,86,30); dlg.Controls.Add(apply);
+                var cancel=new Button { Text=T("Anuluj"), DialogResult=DialogResult.Cancel, FlatStyle=FlatStyle.Flat }; cancel.SetBounds(242,376,86,30); dlg.Controls.Add(cancel);
                 dlg.AcceptButton=apply; dlg.CancelButton=cancel;
                 refresh();
                 try {
                     if(dlg.ShowDialog(this)==DialogResult.OK) {
-                        var previous=data.theme; data.theme=Themes.Normalize(draft);
-                        data.settings=ReadFilters(); data.language=language;
-                        if(!SaveData()) { data.theme=previous; ApplyTheme(original); }
-                        else ApplyTheme(data.theme);
+                        if(!CommitSettings(languagePicker.SelectedIndex==0?"pl":"en",draft)) ApplyTheme(original);
                     } else ApplyTheme(original);
                 } catch { ApplyTheme(original); throw; }
             }

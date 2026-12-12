@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.IO;
 using System.Collections.Generic;
@@ -134,6 +135,33 @@ internal static class AlphaTests {
   Eq(SearchUrl.Build(v15.history[0]),SearchUrl.Build(v16.history[0]));
   Eq("RS232",v16.favorites[0].term);
   Eq("True",Finder.DataPath().EndsWith(System.IO.Path.Combine("PLFinder_RC16","searches.json")).ToString());
-  Console.WriteLine("PASS: baseline 79 checks plus 6 RC compatibility checks");
+  string rc2dir=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+  try {
+   Directory.CreateDirectory(rc2dir);
+   string rc2file=Path.Combine(rc2dir,"searches.json");
+   File.WriteAllText(rc2file,json.Serialize(v15));
+   using(var form=new Finder(rc2file,true)) {
+    form.LoadData(); form.ApplyFilters(both);
+    Eq("1",form.Controls.OfType<ComboBox>().Count().ToString()); // Only warehouse remains on main form. 
+    Eq("True",form.CommitSettings("en",custom).ToString());
+    Eq("en",form.CurrentLanguage);
+    var settings=json.Deserialize<SearchData>(File.ReadAllText(rc2file));
+    Eq("en",settings.language);
+    Eq("#FF6600",settings.theme.action);
+    Eq("RS232",settings.favorites[0].term);
+    var current=form.ReadFilters(); current.term=both.term;
+    Eq(SearchUrl.Build(both),SearchUrl.Build(current));
+    Eq("True",form.CommitSettings("pl",Themes.Preset("classic")).ToString());
+    Eq("pl",form.CurrentLanguage);
+   }
+   File.WriteAllText(rc2file,"{broken");
+   using(var form=new Finder(rc2file,true)) {
+    form.LoadData(); form.ApplyLanguage("pl");
+    Eq("False",form.CommitSettings("en",custom).ToString());
+    Eq("pl",form.CurrentLanguage);
+    Eq("{broken",File.ReadAllText(rc2file));
+   }
+  } finally { Directory.Delete(rc2dir,true); }
+  Console.WriteLine("PASS: baseline 85 checks plus 12 RC2 settings checks");
  }
 }
