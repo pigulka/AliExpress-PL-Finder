@@ -26,6 +26,18 @@ internal static class AlphaTests {
   Eq("RS232",restored.history[0].term); Eq("SK",restored.favorites[0].code);
   Eq("6",Finder.CountFilters(saved).ToString()); Eq("0",Finder.CountFilters(legacy).ToString());
   foreach(string code in new[]{"BE","UK","TR","CN"}) Eq(baseline+"&shpf_co="+code,SearchUrl.Build(new SearchEntry{term="esp32",code=code}));
-  Console.WriteLine("PASS: 20 URL, JSON, legacy and filter count checks");
+  Eq("ESP32-S3 development board USB-C 16MB 8MB PSRAM",SmartSearch.Build(new SearchEntry {term=" ESP32-S3 ",smart=true,kind="development board",requirements="USB-C  16MB 8MB PSRAM"}));
+  Eq("ESP32 module",SmartSearch.Build(new SearchEntry {term="ESP32 module",smart=true,kind="module"}));
+  Eq("ESP32 bare PCB",SmartSearch.Build(new SearchEntry {term="ESP32",smart=true,kind="bare PCB"}));
+  Eq("ESP32  module",SmartSearch.Build(new SearchEntry {term="ESP32  module",smart=false,kind="chip"}));
+  Eq("ESP32",SmartSearch.Build(new SearchEntry {term="ESP32",smart=true,kind="invalid"}));
+  Eq("",SmartSearch.Build(new SearchEntry {term="  ",smart=true,kind="module"}));
+  Eq(baseline,SearchUrl.Build(new SearchEntry {term="esp32",smart=false,kind="chip",requirements="USB-C"}));
+  var smart = new SearchEntry {term="ESP32",smart=true,kind="module",requirements="3.3V",code="PL",sort="price_asc"};
+  Eq("https://pl.aliexpress.com/w/wholesale-ESP32%20module%203.3V.html?g=y&SearchText=ESP32%20module%203.3V&sortType=price_asc&shpf_co=PL",SearchUrl.Build(smart));
+  Eq(SearchUrl.Build(smart),SearchUrl.Build(json.Deserialize<SearchEntry>(json.Serialize(smart))));
+  Eq("False",legacy.smart.ToString());
+  Eq("ESP32 display module",SmartSearch.Build(new SearchEntry {term="ESP32 display",smart=true,kind="display module"}));
+  Console.WriteLine("PASS: existing V1.5 regression checks and 11 Smart Search checks");
  }
 }

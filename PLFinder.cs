@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Reflection;
@@ -13,8 +14,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("amlet3D PL Finder")]
 [assembly: AssemblyCompany("amlet3D")]
 [assembly: AssemblyProduct("amlet3D PL Finder")]
-[assembly: AssemblyVersion("1.5.1.0")]
-[assembly: AssemblyFileVersion("1.5.1.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 namespace Amlet3D {
     // Zachowanie nazw pól zapewnia zgodność z JSON z wersji PowerShell.
@@ -28,6 +29,9 @@ namespace Amlet3D {
         public bool discount { get; set; }
         public bool superprice { get; set; }
         public string sort { get; set; }
+        public bool smart { get; set; }
+        public string kind { get; set; }
+        public string requirements { get; set; }
     }
     public sealed class SearchData {
         // Ustawienia ostatniej sesji; starszy JSON nie musi zawierać tego pola.
@@ -36,12 +40,43 @@ namespace Amlet3D {
         public List<SearchEntry> favorites { get; set; }
         public SearchData() { history = new List<SearchEntry>(); favorites = new List<SearchEntry>(); }
     }
+    // Lokalny katalog: stabilne klucze niezależne od etykiet interfejsu.
+    internal static class SmartSearch {
+        internal static readonly string[] Names = { "Dowolny", "Płytka deweloperska", "Moduł elektroniczny", "Płytka PCB bez elementów", "Układ scalony", "Płytka rozszerzeń", "Wyświetlacz", "Obudowa", "Zestaw", "Złącze", "Czujnik", "Adapter" };
+        internal static readonly string[] Kinds = { "", "development board", "module", "bare PCB", "chip", "expansion board", "display module", "enclosure", "starter kit", "connector", "sensor", "adapter" };
+        internal static string Normalize(string value) { return Regex.Replace(value ?? "", @"\s+", " ").Trim(); }
+        internal static string NormalizeKind(string kind) { return Kinds.Contains(kind) ? kind : ""; }
+        internal static string Build(SearchEntry e) {
+            // Tryb zwykły zachowuje dokładnie dotychczasowe zachowanie URL.
+            if (!e.smart) return e.term;
+            string term = Normalize(e.term);
+            if (term.Length == 0) return "";
+            string kind = NormalizeKind(e.kind);
+            var words = new List<string>(term.Split(' '));
+            Append(words, kind);
+            Append(words, Normalize(e.requirements));
+            return String.Join(" ", words);
+        }
+        // Usuwamy tylko powtórzenia całych fraz lub przylegające powtórzenia.
+        // Nie usuwamy globalnie tokenów: 16MB Flash 8MB PSRAM i podobne
+        // oznaczenia muszą pozostać bez zmiany znaczenia.
+        static void Append(List<string> words, string value) {
+            if (String.IsNullOrEmpty(value)) return;
+            var extra = value.Split(' ');
+            for (int i = 0; i <= words.Count - extra.Length; i++) {
+                if (words.Skip(i).Take(extra.Length).SequenceEqual(extra, StringComparer.OrdinalIgnoreCase)) return;
+            }
+            int overlap = Math.Min(words.Count, extra.Length);
+            while (overlap > 0 && !words.Skip(words.Count - overlap).SequenceEqual(extra.Take(overlap), StringComparer.OrdinalIgnoreCase)) overlap--;
+            words.AddRange(extra.Skip(overlap));
+        }
+    }
     internal static class SearchUrl {
         internal static readonly string[] Sorts = { "", "price_asc", "price_desc", "total_tranpro_desc" };
         internal static string NormalizeSort(string sort) { return Sorts.Contains(sort) ? sort : ""; }
         internal static string Build(SearchEntry e) {
             // Adres polskiego sklepu; tekst kodowany osobno w ścieżce i zapytaniu.
-            string term = Uri.EscapeDataString(e.term);
+            string term = Uri.EscapeDataString(SmartSearch.Build(e));
             string url = "https://pl.aliexpress.com/w/wholesale-" + term + ".html?g=y&SearchText=" + term;
             string sort = NormalizeSort(e.sort);
             if (sort.Length != 0) url += "&sortType=" + sort;
@@ -70,6 +105,13 @@ namespace Amlet3D {
         static readonly string[] Codes = { "PL", "CZ", "DE", "SK", "ES", "FR", "IT", "EU", "BE", "UK", "TR", "CN", "" };
         static readonly Color Orange = ColorTranslator.FromHtml("#176B91"), Dark = ColorTranslator.FromHtml("#151D26"), Field = ColorTranslator.FromHtml("#263544");
         readonly TextBox query;
+        readonly TextBox requirements, preview;
+        readonly ComboBox kind;
+        readonly Panel smartPanel;
+        readonly Button smartToggle;
+        readonly Label countryLabel;
+        readonly CheckBox smartEnabled;
+        bool smartExpanded;
         readonly ComboBox country;
         readonly ComboBox sort;
         readonly CheckBox fast, choice, free, discount, superprice;
@@ -78,7 +120,7 @@ namespace Amlet3D {
         readonly Button[] actions;
         readonly Label note;
         bool expanded;
-        readonly string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "amlet3D", "PLFinder", "searches.json");
+        readonly string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "amlet3D", "PLFinder_Alpha16", "searches.json");
         readonly JavaScriptSerializer json = new JavaScriptSerializer();
         SearchData data = new SearchData();
         bool storageReadable = true;
@@ -86,7 +128,7 @@ namespace Amlet3D {
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
         public Finder() {
-            Text = "amlet3D PL Finder 1.5";
+            Text = "amlet3D PL Finder 1.6 ALPHA 1";
             Font = new Font("Segoe UI", 10);
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -104,7 +146,25 @@ namespace Amlet3D {
             pin.Checked = true; pin.CheckedChanged += delegate { TopMost = pin.Checked; };
             Put(new Label(), "Szukany produkt", 12, 75, 310, 20);
             query = Put(new TextBox(), "", 12, 98, 316, 28); query.BackColor = Field; query.ForeColor = ForeColor;
-            Put(new Label(), "Magazyn wysyłkowy", 12, 135, 310, 20);
+            smartToggle = MakeButton("Smart Search  ▼", 12, 135, 316, 29, Field);
+            smartPanel = new Panel { BackColor = Field };
+            smartPanel.SetBounds(12, 169, 316, 169); Controls.Add(smartPanel);
+            smartEnabled = new CheckBox { Text = "Włącz precyzyjne wyszukiwanie", ForeColor = ForeColor };
+            smartEnabled.SetBounds(8, 4, 300, 24); smartPanel.Controls.Add(smartEnabled);
+            var kindLabel = new Label { Text = "Rodzaj produktu", ForeColor = ForeColor };
+            kindLabel.SetBounds(8, 31, 300, 20); smartPanel.Controls.Add(kindLabel);
+            kind = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            kind.SetBounds(8, 53, 300, 28); kind.Items.AddRange(SmartSearch.Names); kind.SelectedIndex = 0; smartPanel.Controls.Add(kind);
+            var reqLabel = new Label { Text = "Dodatkowe wymagania", ForeColor = ForeColor };
+            reqLabel.SetBounds(8, 84, 300, 20); smartPanel.Controls.Add(reqLabel);
+            requirements = new TextBox { BackColor = Dark, ForeColor = ForeColor };
+            requirements.SetBounds(8, 105, 300, 25); smartPanel.Controls.Add(requirements);
+            var previewLabel = new Label { Text = "Podgląd frazy", ForeColor = ForeColor };
+            previewLabel.SetBounds(8, 132, 300, 18); smartPanel.Controls.Add(previewLabel);
+            preview = new TextBox { ReadOnly = true, BackColor = Dark, ForeColor = ForeColor, TabStop = false };
+            preview.SetBounds(8, 151, 300, 25); smartPanel.Controls.Add(preview);
+            smartPanel.Height = 184;
+            countryLabel = Put(new Label(), "Magazyn wysyłkowy", 12, 135, 310, 20);
             country = Put(new ComboBox(), "", 12, 158, 316, 28);
             country.DropDownStyle = ComboBoxStyle.DropDownList; country.Items.AddRange(Names); country.SelectedIndex = 0;
             toggle = MakeButton("Dodatkowe filtry  ▼", 12, 193, 316, 29, Field);
@@ -134,9 +194,14 @@ namespace Amlet3D {
             note.ForeColor = Color.Silver;
             foreach (CheckBox c in new[] { fast, choice, free, discount, superprice }) c.CheckedChanged += delegate { UpdateFilterCount(); };
             sort.SelectedIndexChanged += delegate { UpdateFilterCount(); };
-            SetExpanded(false);
+            smartToggle.Click += delegate { SetSmartExpanded(!smartExpanded); };
+            smartEnabled.CheckedChanged += delegate { UpdateSmart(); };
+            kind.SelectedIndexChanged += delegate { UpdateSmart(); };
+            requirements.TextChanged += delegate { UpdateSmart(); };
+            query.TextChanged += delegate { UpdateSmart(); };
+            SetSmartExpanded(false);
             FormClosing += delegate { if (storageReadable) { data.settings = ReadFilters(); SaveData(); } };
-            Shown += delegate { int orange = 0x00916B17, white = 0x00FFFFFF;
+            Shown += delegate { SetExpanded(expanded); int orange = 0x00916B17, white = 0x00FFFFFF;
                 try { DwmSetWindowAttribute(Handle, 35, ref orange, 4); DwmSetWindowAttribute(Handle, 36, ref white, 4); } catch (Exception) { }
                 LoadData(); if (data.settings != null) ApplyFilters(data.settings); query.Focus();
             };
@@ -146,11 +211,28 @@ namespace Amlet3D {
             c.SetBounds(x, y, width, 25); advanced.Controls.Add(c); return c;
         }
         // Używamy aktualnych wymiarów kontrolek, także po skalowaniu DPI.
+        void UpdateSmart() {
+            kind.Enabled = requirements.Enabled = smartEnabled.Checked;
+            preview.Text = SmartSearch.Build(new SearchEntry { term = query.Text.Trim(), smart = smartEnabled.Checked, kind = SmartSearch.Kinds[Math.Max(0, kind.SelectedIndex)], requirements = requirements.Text });
+            smartToggle.Text = "Smart Search" + (smartEnabled.Checked ? " (ON)" : "") + (smartExpanded ? "  ▲" : "  ▼");
+        }
+        void SetSmartExpanded(bool value) {
+            smartExpanded = value;
+            smartPanel.Visible = value;
+            UpdateSmart();
+            SetExpanded(expanded);
+        }
         void SetExpanded(bool value) {
             expanded = value;
             advanced.Visible = value;
             UpdateFilterCount();
             int gap = Math.Max(1, toggle.Height / 4);
+            // Przeliczamy pozycje z aktualnych wymiarów, także po zmianie DPI.
+            smartPanel.Top = smartToggle.Bottom + gap;
+            countryLabel.Top = (smartExpanded ? smartPanel.Bottom : smartToggle.Bottom) + gap;
+            country.Top = countryLabel.Bottom + Math.Max(1, gap / 2);
+            toggle.Top = country.Bottom + gap;
+            advanced.Top = toggle.Bottom + gap;
             search.Top = value ? advanced.Bottom + gap : toggle.Bottom + gap;
             foreach (Button b in actions) b.Top = search.Bottom + gap;
             note.Top = actions[0].Bottom + gap;
@@ -166,13 +248,17 @@ namespace Amlet3D {
         }
         // Bez zapisywania wpisanego tekstu, dopóki użytkownik nie wyszuka lub nie zapisze.
         SearchEntry ReadFilters() {
-            return new SearchEntry { code = Codes[Math.Max(0, country.SelectedIndex)], fast = fast.Checked, choice = choice.Checked, free = free.Checked, discount = discount.Checked, superprice = superprice.Checked, sort = SearchUrl.Sorts[Math.Max(0, sort.SelectedIndex)] };
+            return new SearchEntry { code = Codes[Math.Max(0, country.SelectedIndex)], fast = fast.Checked, choice = choice.Checked, free = free.Checked, discount = discount.Checked, superprice = superprice.Checked, sort = SearchUrl.Sorts[Math.Max(0, sort.SelectedIndex)], smart = smartEnabled.Checked, kind = SmartSearch.Kinds[Math.Max(0, kind.SelectedIndex)], requirements = requirements.Text };
         }
         void ApplyFilters(SearchEntry e) {
             int index = Array.IndexOf(Codes, e.code);
             country.SelectedIndex = index < 0 ? 0 : index;
             fast.Checked = e.fast; choice.Checked = e.choice; free.Checked = e.free; discount.Checked = e.discount; superprice.Checked = e.superprice;
             sort.SelectedIndex = Array.IndexOf(SearchUrl.Sorts, SearchUrl.NormalizeSort(e.sort));
+            kind.SelectedIndex = Array.IndexOf(SmartSearch.Kinds, SmartSearch.NormalizeKind(e.kind));
+            requirements.Text = e.requirements ?? "";
+            smartEnabled.Checked = e.smart;
+            SetSmartExpanded(e.smart);
             UpdateFilterCount();
         }
         T Put<T>(T c, string text, int x, int y, int w, int h) where T : Control {
@@ -214,7 +300,7 @@ namespace Amlet3D {
             if (term.Length == 0 || country.SelectedIndex < 0) { query.Focus(); return null; }
             var entry = ReadFilters(); entry.term = term; return entry;
         }
-        static bool Same(SearchEntry a, SearchEntry b) { return String.Equals(a.term,b.term,StringComparison.OrdinalIgnoreCase) && a.code == b.code && a.fast == b.fast && a.choice == b.choice && a.free == b.free && a.discount == b.discount && a.superprice == b.superprice && SearchUrl.NormalizeSort(a.sort) == SearchUrl.NormalizeSort(b.sort); }
+        static bool Same(SearchEntry a, SearchEntry b) { return String.Equals(a.term,b.term,StringComparison.OrdinalIgnoreCase) && a.code == b.code && a.fast == b.fast && a.choice == b.choice && a.free == b.free && a.discount == b.discount && a.superprice == b.superprice && SearchUrl.NormalizeSort(a.sort) == SearchUrl.NormalizeSort(b.sort) && a.smart == b.smart && (!a.smart || (SmartSearch.NormalizeKind(a.kind) == SmartSearch.NormalizeKind(b.kind) && String.Equals(SmartSearch.Normalize(a.requirements), SmartSearch.Normalize(b.requirements), StringComparison.OrdinalIgnoreCase))); }
         static List<SearchEntry> Prepend(List<SearchEntry> items, SearchEntry entry, int limit) {
             return new[] {entry}.Concat(items.Where(e => !Same(e,entry))).Take(limit).ToList();
         }
@@ -248,7 +334,7 @@ namespace Amlet3D {
                     if (e.fast) tags.Add("Szybko"); if (e.choice) tags.Add("Choice"); if (e.free) tags.Add("Dostawa"); if (e.discount) tags.Add("Zniżka"); if (e.superprice) tags.Add("Supercena");
                     string order = SearchUrl.NormalizeSort(e.sort);
                     if (order.Length > 0) tags.Add(order == "price_asc" ? "Cena ↑" : order == "price_desc" ? "Cena ↓" : "Zamówienia");
-                    list.Items.Add("[" + (e.code.Length == 0 ? "ALL" : e.code) + "] " + e.term + (tags.Count == 0 ? "" : " | " + String.Join(", ", tags)));
+                    list.Items.Add("[" + (e.code.Length == 0 ? "ALL" : e.code) + "] " + SmartSearch.Build(e) + (tags.Count == 0 ? "" : " | " + String.Join(", ", tags)));
                 }
                 list.HorizontalScrollbar = true;
                 Button load = DialogButton(dlg,"Wczytaj",10,DialogResult.OK);
