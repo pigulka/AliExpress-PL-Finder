@@ -1,7 +1,7 @@
-name: Store listing materials
+name: V1.5 Store listing materials
 on:
   push:
-    branches: [v1.4-msix]
+    branches: [v1.5-dev]
     paths: ['.github/workflows/store-screenshots.yml']
   workflow_dispatch:
 permissions:
@@ -100,11 +100,17 @@ jobs:
             if($hits -lt 100){throw "Application header not visible; screenshot rejected ($hits pixels sampled)"}
             # Preserve original pixels; extend neutral background to Store dimensions if needed.
             $bmp.Save((Join-Path (Resolve-Path materials) '00_Original_capture.png'),[System.Drawing.Imaging.ImageFormat]::Png)
-            $canvas=New-Object System.Drawing.Bitmap([Math]::Max(1366,$bmp.Width),[Math]::Max(768,$bmp.Height))
+            $canvas=New-Object System.Drawing.Bitmap(1366,768)
             $cg=[System.Drawing.Graphics]::FromImage($canvas)
             try {
               $cg.Clear([System.Drawing.Color]::FromArgb(66,78,91))
-              $cg.DrawImageUnscaled($bmp,[int](($canvas.Width-$bmp.Width)/2),[int](($canvas.Height-$bmp.Height)/2))
+              # Crop the genuine window and enlarge proportionally; no synthetic controls.
+              $src=New-Object System.Drawing.Rectangle(($r.Left-$b.X),($r.Top-$b.Y),($r.Right-$r.Left),($r.Bottom-$r.Top))
+              $scale=[Math]::Min(1180.0/$src.Width,680.0/$src.Height)
+              $w=[int]($src.Width*$scale); $h=[int]($src.Height*$scale)
+              $dst=New-Object System.Drawing.Rectangle([int]((1366-$w)/2),[int]((768-$h)/2),$w,$h)
+              $cg.InterpolationMode=[System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+              $cg.DrawImage($bmp,$dst,$src,[System.Drawing.GraphicsUnit]::Pixel)
               $canvas.Save((Join-Path (Resolve-Path materials) '01_Rzeczywisty_interfejs.png'),[System.Drawing.Imaging.ImageFormat]::Png)
             } finally { $cg.Dispose(); $canvas.Dispose() }
             "PASS: real app captured at $($b.Width)x$($b.Height)" | Out-File materials\CAPTURE_STATUS.txt
@@ -116,6 +122,6 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: amlet3D_Store_Materials
+          name: amlet3D_V1.5_Store_Materials
           path: materials/
           if-no-files-found: error
