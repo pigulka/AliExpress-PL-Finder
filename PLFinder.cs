@@ -15,8 +15,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("amlet3D PL Finder")]
 [assembly: AssemblyCompany("amlet3D")]
 [assembly: AssemblyProduct("amlet3D PL Finder")]
-[assembly: AssemblyVersion("1.6.0.1")]
-[assembly: AssemblyFileVersion("1.6.0.1")]
+[assembly: AssemblyVersion("1.6.0.2")]
+[assembly: AssemblyFileVersion("1.6.0.2")]
 
 namespace Amlet3D {
     // Zachowanie nazw pól zapewnia zgodność z JSON z wersji PowerShell.
@@ -29,6 +29,9 @@ namespace Amlet3D {
         public bool free { get; set; }
         public bool discount { get; set; }
         public bool superprice { get; set; }
+        // Nowe filtry; brak pól w starszym JSON oznacza false.
+        public bool elite { get; set; }
+        public bool rating4 { get; set; }
         public string sort { get; set; }
         public bool smart { get; set; }
         public string kind { get; set; }
@@ -58,6 +61,8 @@ namespace Amlet3D {
             { "Darmowa dostawa", "Free shipping" },
             { "Zniżka", "Discount" },
             { "Supercena", "Super deals" },
+            { "Elite -5%", "Elite -5%" },
+            { "★★★★ i więcej", "★★★★ & up" },
             { "Sortowanie", "Sort by" },
             { "Najlepsze dopasowanie", "Best match" },
             { "Cena rosnąco", "Price ascending" },
@@ -166,6 +171,9 @@ namespace Amlet3D {
             if (e.choice) switches.Add("filterCode:choice_atm");
             if (e.discount) switches.Add("filterCode:bigsale");
             if (e.superprice) switches.Add("filterCode:directDiscount");
+            // Parametry potwierdzone w adresach URL z przeglądarki użytkownika.
+            if (e.elite) switches.Add("filterCode:eliteFilter");
+            if (e.rating4) switches.Add("filterCode:4StarRating");
             if (switches.Count > 0) url += "&selectedSwitches=" + Uri.EscapeDataString(String.Join(",", switches));
             // EU potwierdzone. Kody poszczególnych krajów wymagają testu w przeglądarce.
             if (!String.IsNullOrEmpty(e.code)) url += "&shpf_co=" + Uri.EscapeDataString(e.code);
@@ -198,7 +206,7 @@ namespace Amlet3D {
         bool smartExpanded;
         readonly ComboBox country;
         readonly ComboBox sort;
-        readonly CheckBox fast, choice, free, discount, superprice;
+        readonly CheckBox fast, choice, free, discount, superprice, elite, rating4;
         readonly Panel advanced;
         readonly Button toggle, search;
         readonly Button[] actions;
@@ -212,7 +220,7 @@ namespace Amlet3D {
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
         public Finder() {
-            Text = "amlet3D PL Finder 1.6 ALPHA 2";
+            Text = "amlet3D PL Finder 1.6 ALPHA 3";
             Font = new Font("Segoe UI", 10);
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -259,20 +267,22 @@ namespace Amlet3D {
             toggle = MakeButton("Dodatkowe filtry  ▼", 12, 193, 316, 29, Field);
             toggle.Click += delegate { SetExpanded(!expanded); };
             advanced = new Panel { BackColor = Field };
-            advanced.SetBounds(12, 227, 316, 146); Controls.Add(advanced);
+            advanced.SetBounds(12, 227, 316, 173); Controls.Add(advanced);
             fast = Filter("Szybko i za darmo", 8, 6, 166);
             choice = Filter("Choice", 179, 6, 127);
             free = Filter("Darmowa dostawa", 8, 33, 166);
             discount = Filter("Zniżka", 179, 33, 127);
             superprice = Filter("Supercena", 8, 60, 166);
+            elite = Filter("Elite -5%", 179, 60, 127);
+            rating4 = Filter("★★★★ i więcej", 8, 87, 300);
             Label sortLabel = new Label { Text = "Sortowanie", ForeColor = ForeColor };
-            sortLabel.SetBounds(8, 87, 110, 22); advanced.Controls.Add(sortLabel); captions[sortLabel] = sortLabel.Text;
+            sortLabel.SetBounds(8, 114, 110, 22); advanced.Controls.Add(sortLabel); captions[sortLabel] = sortLabel.Text;
             sort = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             sort.Items.AddRange(new[] { "Najlepsze dopasowanie", "Cena rosnąco", "Cena malejąco", "Liczba zamówień" });
-            sort.SelectedIndex = 0; sort.SetBounds(8, 110, 192, 28); advanced.Controls.Add(sort);
+            sort.SelectedIndex = 0; sort.SetBounds(8, 137, 192, 28); advanced.Controls.Add(sort);
             Button reset = new Button { Text = "Resetuj", FlatStyle = FlatStyle.Flat, ForeColor = ForeColor, BackColor = Dark };
-            reset.SetBounds(208, 110, 100, 28); advanced.Controls.Add(reset); captions[reset] = reset.Text;
-            reset.Click += delegate { fast.Checked = choice.Checked = free.Checked = discount.Checked = superprice.Checked = false; sort.SelectedIndex = 0; country.SelectedIndex = 0; };
+            reset.SetBounds(208, 137, 100, 28); advanced.Controls.Add(reset); captions[reset] = reset.Text;
+            reset.Click += delegate { fast.Checked = choice.Checked = free.Checked = discount.Checked = superprice.Checked = elite.Checked = rating4.Checked = false; sort.SelectedIndex = 0; country.SelectedIndex = 0; };
             search = MakeButton("Szukaj na AliExpress", 12, 230, 316, 36, Orange);
             search.Click += delegate { Search(); }; AcceptButton = search;
             actions = new[] { MakeButton("★ Zapisz", 12, 274, 100, 32, Field), MakeButton("Ulubione", 120, 274, 100, 32, Field), MakeButton("Historia", 228, 274, 100, 32, Field) };
@@ -282,7 +292,7 @@ namespace Amlet3D {
             note = Put(new Label(), "Niezależna aplikacja. AliExpress może\n pominąć filtry. Sprawdź ofertę.".Replace("\n ", "\n"), 12, 314, 316, 43);
             note.ForeColor = Color.Silver;
             captions[note] = note.Text;
-            foreach (CheckBox c in new[] { fast, choice, free, discount, superprice }) c.CheckedChanged += delegate { UpdateFilterCount(); };
+            foreach (CheckBox c in new[] { fast, choice, free, discount, superprice, elite, rating4 }) c.CheckedChanged += delegate { UpdateFilterCount(); };
             sort.SelectedIndexChanged += delegate { UpdateFilterCount(); };
             smartToggle.Click += delegate { SetSmartExpanded(!smartExpanded); };
             smartEnabled.CheckedChanged += delegate { UpdateSmart(); };
@@ -362,7 +372,7 @@ namespace Amlet3D {
         }
         // Licznik dotyczy tylko dodatkowych przełączników i sortowania.
         internal static int CountFilters(SearchEntry e) {
-            return new[] { e.fast, e.choice, e.free, e.discount, e.superprice, SearchUrl.NormalizeSort(e.sort).Length != 0 }.Count(x => x);
+            return new[] { e.fast, e.choice, e.free, e.discount, e.superprice, e.elite, e.rating4, SearchUrl.NormalizeSort(e.sort).Length != 0 }.Count(x => x);
         }
         void UpdateFilterCount() {
             int count = CountFilters(ReadFilters());
@@ -370,12 +380,12 @@ namespace Amlet3D {
         }
         // Bez zapisywania wpisanego tekstu, dopóki użytkownik nie wyszuka lub nie zapisze.
         SearchEntry ReadFilters() {
-            return new SearchEntry { code = Codes[Math.Max(0, country.SelectedIndex)], fast = fast.Checked, choice = choice.Checked, free = free.Checked, discount = discount.Checked, superprice = superprice.Checked, sort = SearchUrl.Sorts[Math.Max(0, sort.SelectedIndex)], smart = smartEnabled.Checked, kind = SmartSearch.Kinds[Math.Max(0, kind.SelectedIndex)], requirements = requirements.Text };
+            return new SearchEntry { code = Codes[Math.Max(0, country.SelectedIndex)], fast = fast.Checked, choice = choice.Checked, free = free.Checked, discount = discount.Checked, superprice = superprice.Checked, elite = elite.Checked, rating4 = rating4.Checked, sort = SearchUrl.Sorts[Math.Max(0, sort.SelectedIndex)], smart = smartEnabled.Checked, kind = SmartSearch.Kinds[Math.Max(0, kind.SelectedIndex)], requirements = requirements.Text };
         }
         void ApplyFilters(SearchEntry e) {
             int index = Array.IndexOf(Codes, e.code);
             country.SelectedIndex = index < 0 ? 0 : index;
-            fast.Checked = e.fast; choice.Checked = e.choice; free.Checked = e.free; discount.Checked = e.discount; superprice.Checked = e.superprice;
+            fast.Checked = e.fast; choice.Checked = e.choice; free.Checked = e.free; discount.Checked = e.discount; superprice.Checked = e.superprice; elite.Checked = e.elite; rating4.Checked = e.rating4;
             sort.SelectedIndex = Array.IndexOf(SearchUrl.Sorts, SearchUrl.NormalizeSort(e.sort));
             kind.SelectedIndex = Array.IndexOf(SmartSearch.Kinds, SmartSearch.NormalizeKind(e.kind));
             requirements.Text = e.requirements ?? "";
@@ -424,7 +434,7 @@ namespace Amlet3D {
             if (term.Length == 0 || country.SelectedIndex < 0) { query.Focus(); return null; }
             var entry = ReadFilters(); entry.term = term; return entry;
         }
-        static bool Same(SearchEntry a, SearchEntry b) { return String.Equals(a.term,b.term,StringComparison.OrdinalIgnoreCase) && a.code == b.code && a.fast == b.fast && a.choice == b.choice && a.free == b.free && a.discount == b.discount && a.superprice == b.superprice && SearchUrl.NormalizeSort(a.sort) == SearchUrl.NormalizeSort(b.sort) && a.smart == b.smart && (!a.smart || (SmartSearch.NormalizeKind(a.kind) == SmartSearch.NormalizeKind(b.kind) && String.Equals(SmartSearch.Normalize(a.requirements), SmartSearch.Normalize(b.requirements), StringComparison.OrdinalIgnoreCase))); }
+        static bool Same(SearchEntry a, SearchEntry b) { return String.Equals(a.term,b.term,StringComparison.OrdinalIgnoreCase) && a.code == b.code && a.fast == b.fast && a.choice == b.choice && a.free == b.free && a.discount == b.discount && a.superprice == b.superprice && a.elite == b.elite && a.rating4 == b.rating4 && SearchUrl.NormalizeSort(a.sort) == SearchUrl.NormalizeSort(b.sort) && a.smart == b.smart && (!a.smart || (SmartSearch.NormalizeKind(a.kind) == SmartSearch.NormalizeKind(b.kind) && String.Equals(SmartSearch.Normalize(a.requirements), SmartSearch.Normalize(b.requirements), StringComparison.OrdinalIgnoreCase))); }
         static List<SearchEntry> Prepend(List<SearchEntry> items, SearchEntry entry, int limit) {
             return new[] {entry}.Concat(items.Where(e => !Same(e,entry))).Take(limit).ToList();
         }
@@ -455,7 +465,7 @@ namespace Amlet3D {
                 list.SetBounds(10,10,320,215); dlg.Controls.Add(list);
                 foreach (var e in items) {
                     var tags = new List<string>();
-                    if (e.fast) tags.Add(T("Szybko")); if (e.choice) tags.Add(T("Choice")); if (e.free) tags.Add(T("Dostawa")); if (e.discount) tags.Add(T("Zniżka")); if (e.superprice) tags.Add(T("Supercena"));
+                    if (e.fast) tags.Add(T("Szybko")); if (e.choice) tags.Add(T("Choice")); if (e.free) tags.Add(T("Dostawa")); if (e.discount) tags.Add(T("Zniżka")); if (e.superprice) tags.Add(T("Supercena")); if (e.elite) tags.Add(T("Elite -5%")); if (e.rating4) tags.Add(T("★★★★ i więcej"));
                     string order = SearchUrl.NormalizeSort(e.sort);
                     if (order.Length > 0) tags.Add(order == "price_asc" ? T("Cena ↑") : order == "price_desc" ? T("Cena ↓") : T("Zamówienia"));
                     list.Items.Add("[" + (e.code.Length == 0 ? "ALL" : e.code) + "] " + SmartSearch.Build(e) + (tags.Count == 0 ? "" : " | " + String.Join(", ", tags)));
@@ -470,7 +480,7 @@ namespace Amlet3D {
                 DialogResult result = dlg.ShowDialog(this); int idx = list.SelectedIndex;
                 if (idx < 0 || idx >= items.Count) return;
                 SearchEntry selected = items[idx];
-                if (result == DialogResult.OK) { query.Text = selected.term; ApplyFilters(selected); if (selected.fast || selected.choice || selected.free || selected.discount || selected.superprice || sort.SelectedIndex > 0) SetExpanded(true); query.Focus(); }
+                if (result == DialogResult.OK) { query.Text = selected.term; ApplyFilters(selected); if (selected.fast || selected.choice || selected.free || selected.discount || selected.superprice || selected.elite || selected.rating4 || sort.SelectedIndex > 0) SetExpanded(true); query.Focus(); }
                 else if (result == DialogResult.Abort) {
                     var updated = items.Where(e => !Same(e,selected)).ToList();
                     if (favorite) data.favorites = updated; else data.history = updated;

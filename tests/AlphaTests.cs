@@ -51,6 +51,16 @@ internal static class AlphaTests {
   old.language="en";
   Eq("en",json.Deserialize<SearchData>(json.Serialize(old)).language);
   Eq(SearchUrl.Build(smart),SearchUrl.Build(json.Deserialize<SearchEntry>(json.Serialize(smart))));
-  Console.WriteLine("PASS: 20 baseline, 11 Smart Search and 12 language checks");
+  Eq(baseline+"&selectedSwitches=filterCode%3AeliteFilter",SearchUrl.Build(new SearchEntry {term="esp32",elite=true}));
+  Eq(baseline+"&selectedSwitches=filterCode%3A4StarRating",SearchUrl.Build(new SearchEntry {term="esp32",rating4=true}));
+  var both = new SearchEntry {term="esp32",elite=true,rating4=true,free=true,sort="price_asc",code="PL"};
+  Eq(baseline+"&sortType=price_asc&selectedSwitches=filterCode%3Afreeshipping%2CfilterCode%3AeliteFilter%2CfilterCode%3A4StarRating&shpf_co=PL",SearchUrl.Build(both));
+  Eq("4",Finder.CountFilters(both).ToString());
+  Eq(SearchUrl.Build(both),SearchUrl.Build(json.Deserialize<SearchEntry>(json.Serialize(both))));
+  Eq("False",legacy.elite.ToString());
+  Eq("False",legacy.rating4.ToString());
+  Eq("★★★★ & up",UiLanguage.Translate("★★★★ i więcej","en"));
+  Eq("Elite -5%",UiLanguage.Translate("Elite -5%","en"));
+  Console.WriteLine("PASS: 20 baseline, 11 Smart Search, 12 language and 9 new filter checks");
  }
 }
