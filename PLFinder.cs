@@ -15,8 +15,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("amlet3D PL Finder")]
 [assembly: AssemblyCompany("amlet3D")]
 [assembly: AssemblyProduct("amlet3D PL Finder")]
-[assembly: AssemblyVersion("1.6.0.2")]
-[assembly: AssemblyFileVersion("1.6.0.2")]
+[assembly: AssemblyVersion("1.6.0.3")]
+[assembly: AssemblyFileVersion("1.6.0.3")]
 
 namespace Amlet3D {
     // Zachowanie nazw pól zapewnia zgodność z JSON z wersji PowerShell.
@@ -212,15 +212,19 @@ namespace Amlet3D {
         readonly Button[] actions;
         readonly Label note;
         bool expanded;
-        readonly string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "amlet3D", "PLFinder_Alpha16", "searches.json");
+        readonly string file;
+        readonly bool testMode;
         readonly JavaScriptSerializer json = new JavaScriptSerializer();
         SearchData data = new SearchData();
         bool storageReadable = true;
         [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
-        public Finder() {
-            Text = "amlet3D PL Finder 1.6 ALPHA 3";
+        public Finder() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "amlet3D", "PLFinder_Alpha16", "searches.json"), false) { }
+        // Testy używają wyłącznie tymczasowego pliku, nigdy danych użytkownika.
+        internal Finder(string dataFile, bool testMode) {
+            this.file = dataFile; this.testMode = testMode;
+            Text = "amlet3D PL Finder 1.6 BETA 1";
             Font = new Font("Segoe UI", 10);
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -310,7 +314,7 @@ namespace Amlet3D {
             FormClosing += delegate { if (storageReadable) { data.settings = ReadFilters(); data.language = language; SaveData(); } };
             Shown += delegate { SetExpanded(expanded); int orange = 0x00916B17, white = 0x00FFFFFF;
                 try { DwmSetWindowAttribute(Handle, 35, ref orange, 4); DwmSetWindowAttribute(Handle, 36, ref white, 4); } catch (Exception) { }
-                LoadData(); ApplyLanguage(UiLanguage.Resolve(data.language, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName)); if (data.settings != null) ApplyFilters(data.settings); query.Focus();
+                LoadData(); ApplyLanguage(UiLanguage.Resolve(data.language, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName)); if (data.settings != null) { ApplyFilters(data.settings); SetExpanded(CountFilters(data.settings) > 0); } query.Focus();
             };
         }
         CheckBox Filter(string title, int x, int y, int width) {
@@ -329,7 +333,7 @@ namespace Amlet3D {
                 combo.SelectedIndex = index;
             } finally { combo.EndUpdate(); }
         }
-        void ApplyLanguage(string value) {
+        internal void ApplyLanguage(string value) {
             applyingLanguage = true;
             SuspendLayout();
             try {
@@ -339,22 +343,23 @@ namespace Amlet3D {
                 TranslateItems(country, Names);
                 TranslateItems(kind, SmartSearch.Names);
                 TranslateItems(sort, new[] { "Najlepsze dopasowanie", "Cena rosnąco", "Cena malejąco", "Liczba zamówień" });
-                UpdateSmart();
-                UpdateFilterCount();
             } finally { applyingLanguage = false; ResumeLayout(); }
+            UpdateSmart();
+            UpdateFilterCount();
         }
         void UpdateSmart() {
+            if (applyingLanguage) return;
             kind.Enabled = requirements.Enabled = smartEnabled.Checked;
             preview.Text = SmartSearch.Build(new SearchEntry { term = query.Text.Trim(), smart = smartEnabled.Checked, kind = SmartSearch.Kinds[Math.Max(0, kind.SelectedIndex)], requirements = requirements.Text });
             smartToggle.Text = "Smart Search" + (smartEnabled.Checked ? " (ON)" : "") + (smartExpanded ? "  ▲" : "  ▼");
         }
-        void SetSmartExpanded(bool value) {
+        internal void SetSmartExpanded(bool value) {
             smartExpanded = value;
             smartPanel.Visible = value;
             UpdateSmart();
             SetExpanded(expanded);
         }
-        void SetExpanded(bool value) {
+        internal void SetExpanded(bool value) {
             expanded = value;
             advanced.Visible = value;
             UpdateFilterCount();
@@ -375,14 +380,15 @@ namespace Amlet3D {
             return new[] { e.fast, e.choice, e.free, e.discount, e.superprice, e.elite, e.rating4, SearchUrl.NormalizeSort(e.sort).Length != 0 }.Count(x => x);
         }
         void UpdateFilterCount() {
+            if (applyingLanguage) return;
             int count = CountFilters(ReadFilters());
             toggle.Text = T("Dodatkowe filtry") + (count > 0 ? " (" + count + ")" : "") + (expanded ? "  ▲" : "  ▼");
         }
         // Bez zapisywania wpisanego tekstu, dopóki użytkownik nie wyszuka lub nie zapisze.
-        SearchEntry ReadFilters() {
+        internal SearchEntry ReadFilters() {
             return new SearchEntry { code = Codes[Math.Max(0, country.SelectedIndex)], fast = fast.Checked, choice = choice.Checked, free = free.Checked, discount = discount.Checked, superprice = superprice.Checked, elite = elite.Checked, rating4 = rating4.Checked, sort = SearchUrl.Sorts[Math.Max(0, sort.SelectedIndex)], smart = smartEnabled.Checked, kind = SmartSearch.Kinds[Math.Max(0, kind.SelectedIndex)], requirements = requirements.Text };
         }
-        void ApplyFilters(SearchEntry e) {
+        internal void ApplyFilters(SearchEntry e) {
             int index = Array.IndexOf(Codes, e.code);
             country.SelectedIndex = index < 0 ? 0 : index;
             fast.Checked = e.fast; choice.Checked = e.choice; free.Checked = e.free; discount.Checked = e.discount; superprice.Checked = e.superprice; elite.Checked = e.elite; rating4.Checked = e.rating4;
@@ -401,23 +407,25 @@ namespace Amlet3D {
         Button MakeButton(string text, int x, int y, int w, int h, Color background) {
             Button b = Put(new Button(), text,x,y,w,h); b.FlatStyle = FlatStyle.Flat; b.BackColor = background; b.ForeColor = Color.WhiteSmoke; return b;
         }
-        void Error(string message) { MessageBox.Show(this, message, "amlet3D", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        void Error(string message) { if (!testMode) MessageBox.Show(this, message, "amlet3D", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         static List<SearchEntry> Clean(List<SearchEntry> items) {
             return (items ?? new List<SearchEntry>()).Where(e => e != null && !String.IsNullOrWhiteSpace(e.term) && Codes.Contains(e.code)).ToList();
         }
-        void LoadData() {
-            if (!File.Exists(file)) return;
+        internal void LoadData() {
             try {
+                // File.Exists ukrywa błędy dostępu. Odczyt rozróżnia brak pliku od awarii.
                 data = json.Deserialize<SearchData>(File.ReadAllText(file, Encoding.UTF8));
                 if (data == null) throw new InvalidDataException(T("Pusty plik danych."));
                 data.history = Clean(data.history).Take(50).ToList(); data.favorites = Clean(data.favorites);
-            } catch (Exception ex) {
+            } catch (FileNotFoundException) { return; }
+            catch (DirectoryNotFoundException) { return; }
+            catch (Exception ex) {
                 // Nie nadpisuj uszkodzonego lub niedostępnego pliku.
                 data = new SearchData(); storageReadable = false;
                 Error(T("Nie można odczytać danych. Zapis wyłączony do następnego uruchomienia.\n") + ex.Message);
             }
         }
-        bool SaveData() {
+        internal bool SaveData() {
             if (!storageReadable) { Error(T("Zapis wyłączony: nie udało się odczytać poprzednich danych.")); return false; }
             string tmp = Path.Combine(Path.GetDirectoryName(file), "searches." + Guid.NewGuid().ToString("N") + ".tmp");
             try {
@@ -434,8 +442,8 @@ namespace Amlet3D {
             if (term.Length == 0 || country.SelectedIndex < 0) { query.Focus(); return null; }
             var entry = ReadFilters(); entry.term = term; return entry;
         }
-        static bool Same(SearchEntry a, SearchEntry b) { return String.Equals(a.term,b.term,StringComparison.OrdinalIgnoreCase) && a.code == b.code && a.fast == b.fast && a.choice == b.choice && a.free == b.free && a.discount == b.discount && a.superprice == b.superprice && a.elite == b.elite && a.rating4 == b.rating4 && SearchUrl.NormalizeSort(a.sort) == SearchUrl.NormalizeSort(b.sort) && a.smart == b.smart && (!a.smart || (SmartSearch.NormalizeKind(a.kind) == SmartSearch.NormalizeKind(b.kind) && String.Equals(SmartSearch.Normalize(a.requirements), SmartSearch.Normalize(b.requirements), StringComparison.OrdinalIgnoreCase))); }
-        static List<SearchEntry> Prepend(List<SearchEntry> items, SearchEntry entry, int limit) {
+        internal static bool Same(SearchEntry a, SearchEntry b) { return String.Equals(a.term,b.term,StringComparison.OrdinalIgnoreCase) && a.code == b.code && a.fast == b.fast && a.choice == b.choice && a.free == b.free && a.discount == b.discount && a.superprice == b.superprice && a.elite == b.elite && a.rating4 == b.rating4 && SearchUrl.NormalizeSort(a.sort) == SearchUrl.NormalizeSort(b.sort) && a.smart == b.smart && (!a.smart || (SmartSearch.NormalizeKind(a.kind) == SmartSearch.NormalizeKind(b.kind) && String.Equals(SmartSearch.Normalize(a.requirements), SmartSearch.Normalize(b.requirements), StringComparison.OrdinalIgnoreCase))); }
+        internal static List<SearchEntry> Prepend(List<SearchEntry> items, SearchEntry entry, int limit) {
             return new[] {entry}.Concat(items.Where(e => !Same(e,entry))).Take(limit).ToList();
         }
         void SaveFavorite() {
@@ -480,7 +488,7 @@ namespace Amlet3D {
                 DialogResult result = dlg.ShowDialog(this); int idx = list.SelectedIndex;
                 if (idx < 0 || idx >= items.Count) return;
                 SearchEntry selected = items[idx];
-                if (result == DialogResult.OK) { query.Text = selected.term; ApplyFilters(selected); if (selected.fast || selected.choice || selected.free || selected.discount || selected.superprice || selected.elite || selected.rating4 || sort.SelectedIndex > 0) SetExpanded(true); query.Focus(); }
+                if (result == DialogResult.OK) { query.Text = selected.term; ApplyFilters(selected); SetExpanded(CountFilters(selected) > 0); query.Focus(); }
                 else if (result == DialogResult.Abort) {
                     var updated = items.Where(e => !Same(e,selected)).ToList();
                     if (favorite) data.favorites = updated; else data.history = updated;

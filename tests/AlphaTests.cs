@@ -1,8 +1,12 @@
 using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Windows.Forms;
 using System.Web.Script.Serialization;
 using Amlet3D;
 internal static class AlphaTests {
  static void Eq(string expected,string actual) { if(expected!=actual) throw new Exception("Expected "+expected+" got "+actual); }
+ [STAThread]
  public static void Main() {
   const string baseline="https://pl.aliexpress.com/w/wholesale-esp32.html?g=y&SearchText=esp32";
   Eq(baseline,SearchUrl.Build(new SearchEntry {term="esp32",code=""}));
@@ -61,6 +65,47 @@ internal static class AlphaTests {
   Eq("False",legacy.rating4.ToString());
   Eq("★★★★ & up",UiLanguage.Translate("★★★★ i więcej","en"));
   Eq("Elite -5%",UiLanguage.Translate("Elite -5%","en"));
-  Console.WriteLine("PASS: 20 baseline, 11 Smart Search, 12 language and 9 new filter checks");
+  Eq("False",Finder.Same(both,new SearchEntry {term="esp32",rating4=true,free=true,sort="price_asc",code="PL"}).ToString());
+  Eq("1",Finder.Prepend(new List<SearchEntry>{both},both,50).Count.ToString());
+  var entries=new List<SearchEntry>();
+  for(int i=0;i<60;i++) entries=Finder.Prepend(entries,new SearchEntry{term="item"+i,code="PL"},50);
+  Eq("50",entries.Count.ToString()); Eq("item59",entries[0].term);
+  string folder=Path.Combine(Path.GetTempPath(),"PLFinderTests-"+Guid.NewGuid().ToString("N"));
+  Directory.CreateDirectory(folder);
+  string file=Path.Combine(folder,"searches.json");
+  try {
+   // Rzeczywisty odczyt starego JSON, atomowy zapis, kopia oraz ochrona uszkodzonych danych.
+   string original=json.Serialize(old);
+   File.WriteAllText(file,original);
+   using(var form=new Finder(file,true)) {
+    form.LoadData();
+    Eq("True",form.SaveData().ToString());
+    Eq(original,File.ReadAllText(file+".bak"));
+    var roundtrip=json.Deserialize<SearchData>(File.ReadAllText(file));
+    Eq("RS232",roundtrip.history[0].term);
+    Eq("ESP32",roundtrip.favorites[0].term);
+    Eq("en",roundtrip.language);
+    // Test kontrolek bez uruchamiania przeglądarki.
+    form.ApplyFilters(both);
+    form.ApplyLanguage("en");
+    var current=form.ReadFilters(); current.term=both.term;
+    Eq(SearchUrl.Build(both),SearchUrl.Build(current));
+    form.ApplyLanguage("pl");
+    current=form.ReadFilters(); current.term=both.term;
+    Eq(SearchUrl.Build(both),SearchUrl.Build(current));
+    form.SetSmartExpanded(false); form.SetExpanded(false); int compact=form.ClientSize.Height;
+    form.SetSmartExpanded(true); form.SetExpanded(true);
+    Eq("True",(form.ClientSize.Height>compact).ToString());
+    form.SetSmartExpanded(false); form.SetExpanded(false);
+    Eq(compact.ToString(),form.ClientSize.Height.ToString());
+   }
+   File.WriteAllText(file,"{broken");
+   using(var form=new Finder(file,true)) {
+    form.LoadData();
+    Eq("False",form.SaveData().ToString());
+    Eq("{broken",File.ReadAllText(file));
+   }
+  } finally { Directory.Delete(folder,true); }
+  Console.WriteLine("PASS: baseline 52 checks plus 15 stability checks (storage, controls, history)");
  }
 }
