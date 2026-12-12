@@ -15,8 +15,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("amlet3D PL Finder")]
 [assembly: AssemblyCompany("amlet3D")]
 [assembly: AssemblyProduct("amlet3D PL Finder")]
-[assembly: AssemblyVersion("1.6.0.3")]
-[assembly: AssemblyFileVersion("1.6.0.3")]
+[assembly: AssemblyVersion("1.6.0.4")]
+[assembly: AssemblyFileVersion("1.6.0.4")]
 
 namespace Amlet3D {
     // Zachowanie nazw pól zapewnia zgodność z JSON z wersji PowerShell.
@@ -41,12 +41,52 @@ namespace Amlet3D {
         // Ustawienia ostatniej sesji; starszy JSON nie musi zawierać tego pola.
         public SearchEntry settings { get; set; }
         public string language { get; set; }
+        public ThemeSettings theme { get; set; }
         public List<SearchEntry> history { get; set; }
         public List<SearchEntry> favorites { get; set; }
         public SearchData() { history = new List<SearchEntry>(); favorites = new List<SearchEntry>(); }
     }
     // Lokalny katalog: stabilne klucze niezależne od etykiet interfejsu.
     // Słownik interfejsu; klucze wyszukiwania pozostają niezależne od języka.
+    // Motywy są wyłącznie lokalnymi ustawieniami wyglądu.
+    public sealed class ThemeSettings {
+        public string id { get; set; }
+        public string header { get; set; }
+        public string background { get; set; }
+        public string panel { get; set; }
+        public string action { get; set; }
+        public string text { get; set; } // null = automatyczny kontrast
+    }
+    internal static class Themes {
+        internal static readonly string[] Ids = { "classic", "carbon", "green", "ocean", "light", "custom" };
+        internal static readonly string[] Names = { "amlet3D Classic", "Dark Carbon", "Cyber Green", "Ocean Blue", "Light", "Własny motyw" };
+        internal static ThemeSettings Preset(string id) {
+            switch(id) {
+                case "carbon": return Make(id,"#505050","#151515","#303030","#505050");
+                case "green": return Make(id,"#147D49","#102019","#20382D","#147D49");
+                case "ocean": return Make(id,"#245CC4","#12223D","#223B60","#245CC4");
+                case "light": return Make(id,"#176B91","#F0F2F5","#FFFFFF","#176B91");
+                default: return Make("classic","#176B91","#151D26","#263544","#176B91");
+            }
+        }
+        static ThemeSettings Make(string id,string h,string b,string p,string a) { return new ThemeSettings { id=id, header=h, background=b, panel=p, action=a }; }
+        internal static bool Valid(string s) { return s != null && Regex.IsMatch(s, @"\A#[0-9a-fA-F]{6}\z"); }
+        internal static ThemeSettings Normalize(ThemeSettings value) {
+            if(value == null || value.id != "custom") return Preset(value == null ? null : value.id);
+            var d=Preset("classic");
+            return new ThemeSettings { id="custom", header=Valid(value.header)?value.header:d.header, background=Valid(value.background)?value.background:d.background, panel=Valid(value.panel)?value.panel:d.panel, action=Valid(value.action)?value.action:d.action, text=Valid(value.text)?value.text:null };
+        }
+        internal static Color RGB(string s) { return ColorTranslator.FromHtml(s); }
+        internal static string Hex(Color c) { return String.Format("#{0:X2}{1:X2}{2:X2}",c.R,c.G,c.B); }
+        static double Linear(int c) { double v=c/255.0; return v<=0.04045?v/12.92:Math.Pow((v+0.055)/1.055,2.4); }
+        static double Lum(Color c) { return 0.2126*Linear(c.R)+0.7152*Linear(c.G)+0.0722*Linear(c.B); }
+        internal static double Contrast(Color a,Color b) { double x=Lum(a),y=Lum(b); return (Math.Max(x,y)+0.05)/(Math.Min(x,y)+0.05); }
+        internal static Color Ink(Color bg,string preferred) {
+            // Ręczny kolor stosujemy tylko tam, gdzie pozostaje czytelny.
+            if(Valid(preferred) && Contrast(bg,RGB(preferred))>=4.5) return RGB(preferred);
+            return Contrast(bg,Color.Black)>=Contrast(bg,Color.White)?Color.Black:Color.White;
+        }
+    }
     internal static class UiLanguage {
         static readonly Dictionary<string,string> English = new Dictionary<string,string>(StringComparer.Ordinal) {
             { "Na wierzchu", "Always on top" },
@@ -115,7 +155,19 @@ namespace Amlet3D {
             { "Czujnik", "Sensor" },
             { "Adapter", "Adapter" },
             { "Smart Search", "Smart Search" },
-            { " (ON)", " (ON)" }
+            { " (ON)", " (ON)" },
+            { "Motywy", "Themes" },
+            { "Własny motyw", "Custom theme" },
+            { "Nagłówek", "Header" },
+            { "Tło", "Background" },
+            { "Panele i pola", "Panels and fields" },
+            { "Przycisk wyszukiwania", "Search button" },
+            { "Kolor tekstu", "Text color" },
+            { "Automatyczny kontrast", "Automatic contrast" },
+            { "Zastosuj", "Apply" },
+            { "Anuluj", "Cancel" },
+            { "Przywróć Classic", "Restore Classic" },
+            { "Kolor tekstu jest korygowany, gdy kontrast jest zbyt niski.", "Text color is adjusted when contrast is too low." }
         };
         internal static string Resolve(string saved, string windowsLanguage) {
             if (saved == "pl" || saved == "en") return saved;
@@ -193,6 +245,10 @@ namespace Amlet3D {
         static readonly string[] Codes = { "PL", "CZ", "DE", "SK", "ES", "FR", "IT", "EU", "BE", "UK", "TR", "CN", "" };
         static readonly Color Orange = ColorTranslator.FromHtml("#176B91"), Dark = ColorTranslator.FromHtml("#151D26"), Field = ColorTranslator.FromHtml("#263544");
         readonly TextBox query;
+        readonly Label headerTitle, headerLogo;
+        readonly Button themeButton;
+        readonly Button resetButton;
+        ThemeSettings currentTheme = Themes.Preset("classic");
         readonly ComboBox languagePicker;
         readonly Dictionary<Control,string> captions = new Dictionary<Control,string>();
         string language = UiLanguage.Resolve(null, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName);
@@ -224,7 +280,7 @@ namespace Amlet3D {
         // Testy używają wyłącznie tymczasowego pliku, nigdy danych użytkownika.
         internal Finder(string dataFile, bool testMode) {
             this.file = dataFile; this.testMode = testMode;
-            Text = "amlet3D PL Finder 1.6 BETA 1";
+            Text = "amlet3D PL Finder 1.6 BETA 2";
             Font = new Font("Segoe UI", 10);
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -232,13 +288,16 @@ namespace Amlet3D {
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
             BackColor = Dark; ForeColor = Color.WhiteSmoke; TopMost = true;
-            Label title = Put(new Label(), "amlet3D PL Finder", 0, 0, 242, 38);
+            Label title = headerTitle = Put(new Label(), "amlet3D PL Finder", 0, 0, 242, 38);
             title.Font = new Font("Segoe UI", 14, FontStyle.Bold); title.BackColor = Orange;
             title.ForeColor = Color.White; title.TextAlign = ContentAlignment.MiddleCenter;
-            Label logo = Put(new Label(), "amlet3D", 242, 0, 98, 38);
+            Label logo = headerLogo = Put(new Label(), "amlet3D", 242, 0, 98, 38);
             logo.Font = new Font("Segoe UI", 11, FontStyle.Bold); logo.BackColor = ColorTranslator.FromHtml("#124B68");
             logo.ForeColor = Color.White; logo.TextAlign = ContentAlignment.MiddleCenter;
-            CheckBox pin = Put(new CheckBox(), "Na wierzchu", 12, 43, 200, 24);
+            CheckBox pin = Put(new CheckBox(), "Na wierzchu", 12, 43, 166, 24);
+            themeButton = MakeButton("⚙", 181, 43, 32, 25, Field);
+            themeButton.Font = new Font("Segoe UI Symbol", 11);
+            themeButton.Click += delegate { ShowThemes(); };
             captions[pin] = pin.Text;
             pin.Checked = true; pin.CheckedChanged += delegate { TopMost = pin.Checked; };
             languagePicker = Put(new ComboBox(), "", 220, 43, 108, 25);
@@ -284,7 +343,7 @@ namespace Amlet3D {
             sort = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             sort.Items.AddRange(new[] { "Najlepsze dopasowanie", "Cena rosnąco", "Cena malejąco", "Liczba zamówień" });
             sort.SelectedIndex = 0; sort.SetBounds(8, 137, 192, 28); advanced.Controls.Add(sort);
-            Button reset = new Button { Text = "Resetuj", FlatStyle = FlatStyle.Flat, ForeColor = ForeColor, BackColor = Dark };
+            Button reset = resetButton = new Button { Text = "Resetuj", FlatStyle = FlatStyle.Flat, ForeColor = ForeColor, BackColor = Dark };
             reset.SetBounds(208, 137, 100, 28); advanced.Controls.Add(reset); captions[reset] = reset.Text;
             reset.Click += delegate { fast.Checked = choice.Checked = free.Checked = discount.Checked = superprice.Checked = elite.Checked = rating4.Checked = false; sort.SelectedIndex = 0; country.SelectedIndex = 0; };
             search = MakeButton("Szukaj na AliExpress", 12, 230, 316, 36, Orange);
@@ -310,11 +369,12 @@ namespace Amlet3D {
                 if (storageReadable) { data.settings = ReadFilters(); SaveData(); }
             };
             ApplyLanguage(language);
+            ApplyTheme(currentTheme);
             SetSmartExpanded(false);
             FormClosing += delegate { if (storageReadable) { data.settings = ReadFilters(); data.language = language; SaveData(); } };
             Shown += delegate { SetExpanded(expanded); int orange = 0x00916B17, white = 0x00FFFFFF;
                 try { DwmSetWindowAttribute(Handle, 35, ref orange, 4); DwmSetWindowAttribute(Handle, 36, ref white, 4); } catch (Exception) { }
-                LoadData(); ApplyLanguage(UiLanguage.Resolve(data.language, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName)); if (data.settings != null) { ApplyFilters(data.settings); SetExpanded(CountFilters(data.settings) > 0); } query.Focus();
+                LoadData(); ApplyLanguage(UiLanguage.Resolve(data.language, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName)); ApplyTheme(data.theme); if (data.settings != null) { ApplyFilters(data.settings); SetExpanded(CountFilters(data.settings) > 0); } query.Focus();
             };
         }
         CheckBox Filter(string title, int x, int y, int width) {
@@ -338,6 +398,7 @@ namespace Amlet3D {
             SuspendLayout();
             try {
                 language = value;
+                themeButton.AccessibleName = T("Motywy");
                 languagePicker.SelectedIndex = language == "pl" ? 0 : 1;
                 foreach (var pair in captions) pair.Key.Text = T(pair.Value);
                 TranslateItems(country, Names);
@@ -346,6 +407,100 @@ namespace Amlet3D {
             } finally { applyingLanguage = false; ResumeLayout(); }
             UpdateSmart();
             UpdateFilterCount();
+        }
+        // Kolory nie wpływają na filtry, URL ani zawartość zapisanych wyszukiwań.
+        internal void ApplyTheme(ThemeSettings value) {
+            currentTheme = Themes.Normalize(value);
+            PaintTree(this);
+            if(IsHandleCreated) {
+                try {
+                    Color h=Themes.RGB(currentTheme.header), ink=Themes.Ink(h,null);
+                    int bg=ColorTranslator.ToWin32(h), fg=ColorTranslator.ToWin32(ink);
+                    DwmSetWindowAttribute(Handle,35,ref bg,4);
+                    DwmSetWindowAttribute(Handle,36,ref fg,4);
+                } catch(Exception) { }
+            }
+        }
+        void PaintTree(Control root) {
+            Color bg=Themes.RGB(currentTheme.background), panel=Themes.RGB(currentTheme.panel);
+            bool classic=currentTheme.id=="classic";
+            if(SystemInformation.HighContrast) { // Respektuj systemowy tryb wysokiego kontrastu.
+                root.BackColor=SystemColors.Window; root.ForeColor=SystemColors.WindowText;
+            } else {
+                Color surface=bg;
+                if(root==headerTitle) surface=Themes.RGB(currentTheme.header);
+                else if(root==headerLogo) surface=classic?ColorTranslator.FromHtml("#124B68"):Themes.RGB(currentTheme.header);
+                else if(root==search) surface=Themes.RGB(currentTheme.action);
+                else if(root==resetButton || root==requirements || root==preview) surface=bg;
+                else if(root is Panel || root is TextBox || root is ComboBox || root is ListBox || root is Button || root.Parent is Panel) surface=panel;
+                root.BackColor=surface;
+                root.ForeColor=classic?(root==note?Color.Silver:Color.WhiteSmoke):Themes.Ink(surface,currentTheme.text);
+                if(classic && (root==headerTitle || root==headerLogo)) root.ForeColor=Color.White;
+                if(classic && root is ComboBox) { root.BackColor=SystemColors.Window; root.ForeColor=SystemColors.WindowText; }
+            }
+            if(root is Button) ((Button)root).UseVisualStyleBackColor=false;
+            foreach(Control child in root.Controls) PaintTree(child);
+        }
+        void ShowThemes() {
+            ThemeSettings original=Themes.Normalize(currentTheme);
+            ThemeSettings draft=Themes.Normalize(currentTheme);
+            using(Form dlg=new Form()) {
+                dlg.Text=T("Motywy"); dlg.Font=Font; dlg.AutoScaleDimensions=new SizeF(96,96); dlg.AutoScaleMode=AutoScaleMode.Dpi;
+                dlg.ClientSize=new Size(340,330); dlg.StartPosition=FormStartPosition.CenterParent;
+                dlg.FormBorderStyle=FormBorderStyle.FixedDialog; dlg.MaximizeBox=false; dlg.MinimizeBox=false; dlg.TopMost=TopMost;
+                var picker=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList };
+                picker.SetBounds(12,12,316,28); picker.Items.AddRange(Themes.Names.Select(x=>T(x)).ToArray()); dlg.Controls.Add(picker);
+                var swatches=new Button[5];
+                string[] labels={"Nagłówek","Tło","Panele i pola","Przycisk wyszukiwania","Kolor tekstu"};
+                var auto=new CheckBox { Text=T("Automatyczny kontrast") };
+                auto.SetBounds(12,223,316,24); dlg.Controls.Add(auto);
+                bool updating=false;
+                Action refresh=delegate {
+                    updating=true;
+                    try {
+                        ApplyTheme(draft); PaintTree(dlg);
+                        picker.SelectedIndex=Array.IndexOf(Themes.Ids,draft.id);
+                        string[] colors={draft.header,draft.background,draft.panel,draft.action,draft.text??Themes.Hex(Themes.Ink(Themes.RGB(draft.background),null))};
+                        for(int i=0;i<5;i++) { swatches[i].BackColor=Themes.RGB(colors[i]); swatches[i].ForeColor=Themes.Ink(swatches[i].BackColor,null); swatches[i].Text=colors[i]; }
+                        auto.Checked=draft.text==null; swatches[4].Enabled=!auto.Checked;
+                    } finally { updating=false; }
+                };
+                for(int i=0;i<5;i++) {
+                    int slot=i;
+                    var label=new Label { Text=T(labels[i]) }; label.SetBounds(12,50+i*34,195,26); dlg.Controls.Add(label);
+                    var btn=new Button { FlatStyle=FlatStyle.Flat }; btn.SetBounds(213,48+i*34,115,29); dlg.Controls.Add(btn); swatches[i]=btn;
+                    btn.Click+=delegate {
+                        using(var color=new ColorDialog { FullOpen=true, AnyColor=true, Color=btn.BackColor }) {
+                            if(color.ShowDialog(dlg)!=DialogResult.OK) return;
+                            string hex=Themes.Hex(color.Color); draft.id="custom";
+                            switch(slot) { case 0:draft.header=hex;break; case 1:draft.background=hex;break; case 2:draft.panel=hex;break; case 3:draft.action=hex;break; case 4:draft.text=hex;break; }
+                            refresh();
+                        }
+                    };
+                }
+                picker.SelectedIndexChanged+=delegate {
+                    if(updating || picker.SelectedIndex<0) return;
+                    string id=Themes.Ids[picker.SelectedIndex];
+                    if(id=="custom") draft.id="custom"; else draft=Themes.Preset(id);
+                    refresh();
+                };
+                auto.CheckedChanged+=delegate { if(updating)return; draft.id="custom"; draft.text=auto.Checked?null:Themes.Hex(Themes.Ink(Themes.RGB(draft.background),null)); refresh(); };
+                var info=new Label { Text=T("Kolor tekstu jest korygowany, gdy kontrast jest zbyt niski.") }; info.SetBounds(12,250,316,42); dlg.Controls.Add(info);
+                var restore=new Button { Text=T("Przywróć Classic"), FlatStyle=FlatStyle.Flat }; restore.SetBounds(12,292,132,30); dlg.Controls.Add(restore);
+                restore.Click+=delegate { draft=Themes.Preset("classic"); refresh(); };
+                var apply=new Button { Text=T("Zastosuj"), DialogResult=DialogResult.OK, FlatStyle=FlatStyle.Flat }; apply.SetBounds(150,292,86,30); dlg.Controls.Add(apply);
+                var cancel=new Button { Text=T("Anuluj"), DialogResult=DialogResult.Cancel, FlatStyle=FlatStyle.Flat }; cancel.SetBounds(242,292,86,30); dlg.Controls.Add(cancel);
+                dlg.AcceptButton=apply; dlg.CancelButton=cancel;
+                refresh();
+                try {
+                    if(dlg.ShowDialog(this)==DialogResult.OK) {
+                        var previous=data.theme; data.theme=Themes.Normalize(draft);
+                        data.settings=ReadFilters(); data.language=language;
+                        if(!SaveData()) { data.theme=previous; ApplyTheme(original); }
+                        else ApplyTheme(data.theme);
+                    } else ApplyTheme(original);
+                } catch { ApplyTheme(original); throw; }
+            }
         }
         void UpdateSmart() {
             if (applyingLanguage) return;
@@ -485,6 +640,7 @@ namespace Amlet3D {
                 dlg.AcceptButton = load; dlg.CancelButton = cancel;
                 load.Enabled = del.Enabled = list.Items.Count > 0;
                 if (list.Items.Count > 0) list.SelectedIndex = 0;
+                PaintTree(dlg);
                 DialogResult result = dlg.ShowDialog(this); int idx = list.SelectedIndex;
                 if (idx < 0 || idx >= items.Count) return;
                 SearchEntry selected = items[idx];

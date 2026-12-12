@@ -106,6 +106,25 @@ internal static class AlphaTests {
     Eq("{broken",File.ReadAllText(file));
    }
   } finally { Directory.Delete(folder,true); }
-  Console.WriteLine("PASS: baseline 52 checks plus 15 stability checks (storage, controls, history)");
+  Eq("classic",Themes.Normalize(null).id);
+  Eq("classic",Themes.Normalize(new ThemeSettings{id="unknown"}).id);
+  Eq("#176B91",Themes.Normalize(new ThemeSettings{id="custom",header="bad"}).header);
+  var custom=Themes.Normalize(new ThemeSettings{id="custom",header="#FF4747",background="#FFF5EF",panel="#FFFFFF",action="#FF6600",text="#FFFFFF"});
+  Eq("#FF4747",custom.header); Eq("#FF6600",custom.action);
+  Eq("#000000",Themes.Hex(Themes.Ink(System.Drawing.Color.White,"#FFFFFF")));
+  Eq("#FFFFFF",Themes.Hex(Themes.Ink(System.Drawing.Color.Black,null)));
+  Eq("True",(Themes.Contrast(Themes.RGB(custom.action),Themes.Ink(Themes.RGB(custom.action),null))>=4.5).ToString());
+  old.theme=custom;
+  Eq("#FF6600",json.Deserialize<SearchData>(json.Serialize(old)).theme.action);
+  using(var form=new Finder(Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"),"searches.json"),true)) {
+   form.ApplyFilters(both);
+   form.ApplyTheme(custom);
+   var current=form.ReadFilters(); current.term=both.term;
+   Eq(SearchUrl.Build(both),SearchUrl.Build(current));
+   form.ApplyTheme(Themes.Preset("classic"));
+   Eq("#151D26",Themes.Hex(form.BackColor));
+  }
+  Eq("Custom theme",UiLanguage.Translate("Własny motyw","en"));
+  Console.WriteLine("PASS: baseline 67 checks plus 12 theme checks");
  }
 }

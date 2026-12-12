@@ -1,4 +1,4 @@
-name: Build V1.6 BETA 1 Stability
+name: Build V1.6 BETA 2 Personal Edition
 on:
   push:
     branches: [v1.6-dev]
@@ -17,15 +17,15 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           New-Item -ItemType Directory -Path dist -Force | Out-Null
-          & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:dist/amlet3D_PL_Finder_1.6_BETA1.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll PLFinder.cs
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:dist/amlet3D_PL_Finder_1.6_BETA2.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll PLFinder.cs
           if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
-          Get-FileHash dist/amlet3D_PL_Finder_1.6_BETA1.exe -Algorithm SHA256 | Format-List | Out-File dist/SHA256.txt
+          Get-FileHash dist/amlet3D_PL_Finder_1.6_BETA2.exe -Algorithm SHA256 | Format-List | Out-File dist/SHA256.txt
           & $csc /nologo /target:exe /platform:x64 /codepage:65001 /main:AlphaTests /out:AlphaTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll PLFinder.cs .\tests\AlphaTests.cs
           if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
           & .\AlphaTests.exe
           if ($LASTEXITCODE -ne 0) { throw 'Regression tests failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: amlet3D_PL_Finder_1.6_BETA1
+          name: amlet3D_PL_Finder_1.6_BETA2
           path: dist/
           if-no-files-found: error
