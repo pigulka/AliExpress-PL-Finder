@@ -1,0 +1,55 @@
+name: Build V1.6 RC1 Test MSIX
+on:
+  push:
+    branches: [v1.6-dev]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile desktop application and package MSIX
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force package,dist | Out-Null
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /define:RC_TEST /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:package/PLFinder.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll PLFinder.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
+          # Regression gate: do not package a failing release.
+          & $csc /define:RC_TEST /nologo /target:exe /platform:x64 /codepage:65001 /main:AlphaTests /out:AlphaTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll PLFinder.cs .\tests\AlphaTests.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
+          & .\AlphaTests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Regression tests failed' }
+          & .\store\GenerateAssets.ps1
+          Copy-Item store\Assets package\Assets -Recurse
+          Copy-Item store\AppxManifest.RC.xml package\AppxManifest.xml
+          $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $makeappx = Get-ChildItem $sdk -Filter makeappx.exe -Recurse | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object { try { [version]$_.Directory.Parent.Name } catch { [version]'0.0' } } -Descending | Select-Object -First 1
+          if (!$makeappx) { throw 'Windows SDK MakeAppx not found' }
+          & $makeappx.FullName pack /d package /p dist\amlet3D_PL_Finder_RC1_1.6.0.5_x64.msix /o
+          if ($LASTEXITCODE -ne 0) { throw 'MSIX packing failed' }
+          # Separate, temporary certificate exclusively for RC sideload testing.
+          & $makeappx.FullName unpack /p dist\amlet3D_PL_Finder_RC1_1.6.0.5_x64.msix /d verify /o
+          if ($LASTEXITCODE -ne 0) { throw 'MSIX unpack verification failed' }
+          [xml]$manifest = Get-Content verify\AppxManifest.xml -Raw
+          if ($manifest.Package.Identity.Name -cne 'amlet3D.PLFinder.RC' -or $manifest.Package.Identity.Publisher -cne 'CN=amlet3D PL Finder RC Test' -or $manifest.Package.Identity.Version -ne '1.6.0.5') { throw 'Identity mismatch' }
+          if ((Get-FileHash package\PLFinder.exe).Hash -ne (Get-FileHash verify\PLFinder.exe).Hash) { throw 'EXE hash mismatch' }
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=amlet3D PL Finder RC Test' -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(90)
+          $signtool = Join-Path $makeappx.Directory.FullName 'signtool.exe'
+          & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint dist\amlet3D_PL_Finder_RC1_1.6.0.5_x64.msix
+          if ($LASTEXITCODE -ne 0) { throw 'RC signing failed' }
+          Export-Certificate -Cert $cert -FilePath dist\RC_TEST_PUBLIC.cer | Out-Null
+          $sig = Get-AuthenticodeSignature dist\amlet3D_PL_Finder_RC1_1.6.0.5_x64.msix
+          if ($sig.SignerCertificate.Thumbprint -ne $cert.Thumbprint) { throw 'Unexpected signer' }
+          Remove-Item ("Cert:\CurrentUser\My\" + $cert.Thumbprint)
+          Get-FileHash dist\*.msix -Algorithm SHA256 | Format-List | Out-File dist\SHA256.txt
+          Copy-Item docs\RC1_TEST.md dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amlet3D_PL_Finder_RC1_TEST_MSIX
+          path: dist/
+          if-no-files-found: error

@@ -125,6 +125,15 @@ internal static class AlphaTests {
    Eq("#151D26",Themes.Hex(form.BackColor));
   }
   Eq("Custom theme",UiLanguage.Translate("Własny motyw","en"));
-  Console.WriteLine("PASS: baseline 67 checks plus 12 theme checks");
+  // Dokładny schemat starszych danych: brak języka, motywu i Smart Search.
+  var v15=json.Deserialize<SearchData>("{\"settings\":{\"code\":\"EU\",\"fast\":true,\"sort\":\"price_asc\"},\"history\":[{\"term\":\"ESP32\",\"code\":\"PL\",\"choice\":true}],\"favorites\":[{\"term\":\"RS232\",\"code\":\"EU\"}]}");
+  Eq("classic",Themes.Normalize(v15.theme).id);
+  Eq("False",v15.settings.smart.ToString());
+  Eq("EU",v15.settings.code);
+  var v16=json.Deserialize<SearchData>(json.Serialize(v15));
+  Eq(SearchUrl.Build(v15.history[0]),SearchUrl.Build(v16.history[0]));
+  Eq("RS232",v16.favorites[0].term);
+  Eq("True",Finder.DataPath().EndsWith(System.IO.Path.Combine("PLFinder_RC16","searches.json")).ToString());
+  Console.WriteLine("PASS: baseline 79 checks plus 6 RC compatibility checks");
  }
 }

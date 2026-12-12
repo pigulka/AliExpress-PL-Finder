@@ -15,8 +15,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("amlet3D PL Finder")]
 [assembly: AssemblyCompany("amlet3D")]
 [assembly: AssemblyProduct("amlet3D PL Finder")]
-[assembly: AssemblyVersion("1.6.0.4")]
-[assembly: AssemblyFileVersion("1.6.0.4")]
+[assembly: AssemblyVersion("1.6.0.5")]
+[assembly: AssemblyFileVersion("1.6.0.5")]
 
 namespace Amlet3D {
     // Zachowanie nazw pól zapewnia zgodność z JSON z wersji PowerShell.
@@ -276,11 +276,22 @@ namespace Amlet3D {
         [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
-        public Finder() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "amlet3D", "PLFinder_Alpha16", "searches.json"), false) { }
+        // RC1 pozostaje odseparowany od produkcji i wcześniejszych wersji testowych.
+        internal static string DataPath() {
+#if RC_TEST
+            const string folder = "PLFinder_RC16";
+#elif STORE_RELEASE
+            const string folder = "PLFinder";
+#else
+            const string folder = "PLFinder_Alpha16";
+#endif
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "amlet3D", folder, "searches.json");
+        }
+        public Finder() : this(DataPath(), false) { }
         // Testy używają wyłącznie tymczasowego pliku, nigdy danych użytkownika.
         internal Finder(string dataFile, bool testMode) {
             this.file = dataFile; this.testMode = testMode;
-            Text = "amlet3D PL Finder 1.6 BETA 2";
+            Text = "amlet3D PL Finder 1.6 RC1";
             Font = new Font("Segoe UI", 10);
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -372,8 +383,7 @@ namespace Amlet3D {
             ApplyTheme(currentTheme);
             SetSmartExpanded(false);
             FormClosing += delegate { if (storageReadable) { data.settings = ReadFilters(); data.language = language; SaveData(); } };
-            Shown += delegate { SetExpanded(expanded); int orange = 0x00916B17, white = 0x00FFFFFF;
-                try { DwmSetWindowAttribute(Handle, 35, ref orange, 4); DwmSetWindowAttribute(Handle, 36, ref white, 4); } catch (Exception) { }
+            Shown += delegate { SetExpanded(expanded);
                 LoadData(); ApplyLanguage(UiLanguage.Resolve(data.language, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName)); ApplyTheme(data.theme); if (data.settings != null) { ApplyFilters(data.settings); SetExpanded(CountFilters(data.settings) > 0); } query.Focus();
             };
         }
@@ -412,7 +422,7 @@ namespace Amlet3D {
         internal void ApplyTheme(ThemeSettings value) {
             currentTheme = Themes.Normalize(value);
             PaintTree(this);
-            if(IsHandleCreated) {
+            if(IsHandleCreated && !SystemInformation.HighContrast) {
                 try {
                     Color h=Themes.RGB(currentTheme.header), ink=Themes.Ink(h,null);
                     int bg=ColorTranslator.ToWin32(h), fg=ColorTranslator.ToWin32(ink);
