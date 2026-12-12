@@ -50,13 +50,13 @@ jobs:
             [StructLayout(LayoutKind.Sequential)] public struct RECT {public int Left,Top,Right,Bottom;}
             public delegate bool EnumChildProc(IntPtr h, IntPtr param);
             [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent,EnumChildProc callback,IntPtr param);
-            [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int max);
+            [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr w,System.Text.StringBuilder text);
             [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
             public static bool Expand(IntPtr parent) {
               IntPtr found=IntPtr.Zero;
               EnumChildWindows(parent,delegate(IntPtr h,IntPtr unused){
                 var text=new System.Text.StringBuilder(256);
-                GetWindowText(h,text,text.Capacity);
+                SendMessage(h,0x000D,(IntPtr)text.Capacity,text);
                 if(text.ToString().StartsWith("Dodatkowe filtry",StringComparison.Ordinal)){found=h;return false;}
                 return true;
               },IntPtr.Zero);
