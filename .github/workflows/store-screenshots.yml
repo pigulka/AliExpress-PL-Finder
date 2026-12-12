@@ -1,7 +1,7 @@
-name: V1.5 Store listing materials
+name: V1.5 FINAL Store listing materials
 on:
   push:
-    branches: [v1.5-dev]
+    branches: [v1.5-store]
     paths: ['.github/workflows/store-screenshots.yml']
   workflow_dispatch:
 permissions:
@@ -27,7 +27,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes
           Add-Type @'
           using System;
           using System.Runtime.InteropServices;
@@ -75,6 +75,17 @@ jobs:
             $p=Start-Process (Resolve-Path materials\PLFinder.exe) -PassThru
             for($i=0;$i -lt 30;$i++){ Start-Sleep -Milliseconds 400; $p.Refresh(); if($p.MainWindowHandle -ne 0){break} }
             if($p.MainWindowHandle -eq 0){throw 'App window not found'}
+            foreach($mode in @('compact','expanded')) {
+            if($mode -eq 'expanded'){
+              $root=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+              $children=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+              $button=$null
+              foreach($element in $children){if($element.Current.Name -like 'Dodatkowe filtry*' -and $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button){$button=$element;break}}
+              if(!$button){throw 'Filter toggle not found'}
+              $invoke=$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+              $invoke.Invoke()
+              Start-Sleep -Seconds 1
+            }
             $r=New-Object Display+RECT
             if(-not [Display]::GetWindowRect($p.MainWindowHandle,[ref]$r)){throw 'Window bounds unavailable'}
             $x=$b.X+[int](($b.Width-($r.Right-$r.Left))/2)
@@ -99,7 +110,7 @@ jobs:
             }
             if($hits -lt 100){throw "Application header not visible; screenshot rejected ($hits pixels sampled)"}
             # Preserve original pixels; extend neutral background to Store dimensions if needed.
-            $bmp.Save((Join-Path (Resolve-Path materials) '00_Original_capture.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp.Save((Join-Path (Resolve-Path materials) ("00_Original_"+$mode+".png")),[System.Drawing.Imaging.ImageFormat]::Png)
             $canvas=New-Object System.Drawing.Bitmap(1366,768)
             $cg=[System.Drawing.Graphics]::FromImage($canvas)
             try {
@@ -111,8 +122,10 @@ jobs:
               $dst=New-Object System.Drawing.Rectangle([int]((1366-$w)/2),[int]((768-$h)/2),$w,$h)
               $cg.InterpolationMode=[System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
               $cg.DrawImage($bmp,$dst,$src,[System.Drawing.GraphicsUnit]::Pixel)
-              $canvas.Save((Join-Path (Resolve-Path materials) '01_Rzeczywisty_interfejs.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+              $canvas.Save((Join-Path (Resolve-Path materials) ("Store_"+$mode+".png")),[System.Drawing.Imaging.ImageFormat]::Png)
             } finally { $cg.Dispose(); $canvas.Dispose() }
+            $g.Dispose(); $g=$null; $bmp.Dispose(); $bmp=$null
+            }
             "PASS: real app captured at $($b.Width)x$($b.Height)" | Out-File materials\CAPTURE_STATUS.txt
           } catch {
             "Screenshot not available: $($_.Exception.Message). Use PLFinder.exe on a trusted Windows test PC and capture its full desktop as PNG." | Out-File materials\CAPTURE_STATUS.txt
@@ -122,6 +135,6 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: amlet3D_V1.5_Store_Materials
+          name: amlet3D_V1.5_FINAL_Store_Materials
           path: materials/
           if-no-files-found: error
