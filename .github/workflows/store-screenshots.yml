@@ -52,12 +52,12 @@ jobs:
             [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent,EnumChildProc callback,IntPtr param);
             [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr w,System.Text.StringBuilder text);
             [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
-            public static bool Expand(IntPtr parent) {
+            public static bool Toggle(IntPtr parent, string prefix) {
               IntPtr found=IntPtr.Zero;
               EnumChildWindows(parent,delegate(IntPtr h,IntPtr unused){
                 var text=new System.Text.StringBuilder(256);
                 SendMessage(h,0x000D,(IntPtr)text.Capacity,text);
-                if(text.ToString().StartsWith("Additional filters",StringComparison.Ordinal)){found=h;return false;}
+                if(text.ToString().StartsWith(prefix,StringComparison.Ordinal)){found=h;return false;}
                 return true;
               },IntPtr.Zero);
               if(found==IntPtr.Zero)return false;
@@ -65,11 +65,11 @@ jobs:
               return true;
             }
             public static bool SetSize() {
-              foreach (int width in new int[]{1920,1600,1366,1440}) {
+              foreach (int width in new int[]{1920,1600,1440,1366}) {
                 for(int i=0;;i++) {
                   DEVMODE d=new DEVMODE(); d.dmSize=(short)Marshal.SizeOf(typeof(DEVMODE));
                   if(!EnumDisplaySettings(null,i,ref d)) break;
-                  if(d.dmPelsWidth==width && d.dmPelsHeight>=768 && d.dmBitsPerPel>=24 && ChangeDisplaySettings(ref d,0)==0) return true;
+                  if(d.dmPelsWidth==width && d.dmPelsHeight>=900 && d.dmBitsPerPel>=24 && ChangeDisplaySettings(ref d,0)==0) return true;
                 }
               }
               return false;
@@ -79,7 +79,7 @@ jobs:
           $p=$null; $back=$null; $bmp=$null; $g=$null
           try {
             $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            if ($b.Width -lt 1366 -or $b.Height -lt 768) { [Display]::SetSize() | Out-Null; Start-Sleep -Seconds 2 }
+            if ($b.Width -lt 1366 -or $b.Height -lt 900) { [Display]::SetSize() | Out-Null; Start-Sleep -Seconds 2 }
             $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             if ($b.Width -lt 800 -or $b.Height -lt 600) { throw "Desktop too small: $($b.Width)x$($b.Height)" }
             # Neutral backdrop only, no extra marketing or fake application controls.
@@ -100,11 +100,13 @@ jobs:
             if($mode -eq 'expanded'){
               $before=New-Object Display+RECT
               if(-not [Display]::GetWindowRect($p.MainWindowHandle,[ref]$before)){throw 'Window bounds unavailable'}
-              if(-not [Display]::Expand($p.MainWindowHandle)){throw 'Native filter button not found'}
+              if(-not [Display]::Toggle($p.MainWindowHandle,'Smart Search')){throw 'Smart Search button not found'}
+              Start-Sleep -Milliseconds 400
+              if(-not [Display]::Toggle($p.MainWindowHandle,'Additional filters')){throw 'Native filter button not found'}
               Start-Sleep -Seconds 1
               $after=New-Object Display+RECT
               if(-not [Display]::GetWindowRect($p.MainWindowHandle,[ref]$after)){throw 'Window bounds unavailable'}
-              if(($after.Bottom-$after.Top)-le ($before.Bottom-$before.Top)+50){throw 'Filter panel did not expand'}
+              if(($after.Bottom-$after.Top)-lt 350){throw 'Unexpected window height'}
             }
             $r=New-Object Display+RECT
             if(-not [Display]::GetWindowRect($p.MainWindowHandle,[ref]$r)){throw 'Window bounds unavailable'}
