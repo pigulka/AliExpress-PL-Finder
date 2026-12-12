@@ -1,4 +1,4 @@
-name: Build V1.5 Alpha Local Test
+name: Build V1.5 RC1 Local Test
 on:
   push:
     branches: [v1.5-dev]
@@ -27,7 +27,7 @@ jobs:
           & .\store\GenerateAssets.ps1
           Copy-Item store\Assets package\Assets -Recurse
           [xml]$m = Get-Content store\AppxManifest.xml -Raw
-          $m.Package.Identity.Version = '1.5.0.0'
+          $m.Package.Identity.Version = '1.5.1.0'
           $m.Package.Identity.Name = 'amlet3D.PLFinder.LocalTest'
           $m.Package.Identity.Publisher = 'CN=amlet3D PL Finder Local Test'
           $m.Package.Properties.DisplayName = 'amlet3D PL Finder TEST'
@@ -37,13 +37,13 @@ jobs:
           $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
           $makeappx = Get-ChildItem $sdk -Filter makeappx.exe -Recurse | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object { try { [version]$_.Directory.Parent.Name } catch { [version]'0.0' } } -Descending | Select-Object -First 1
           if (!$makeappx) { throw 'Windows SDK MakeAppx not found' }
-          & $makeappx.FullName pack /d package /p dist\amlet3D_PL_Finder_TEST_1.5.0.0_x64.msix /o
+          & $makeappx.FullName pack /d package /p dist\amlet3D_PL_Finder_TEST_1.5.1.0_x64.msix /o
           if ($LASTEXITCODE -ne 0) { throw 'MSIX packing failed' }
           # Short-lived, non-exportable signing key for local tests only.
           $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=amlet3D PL Finder Local Test' -KeyUsage DigitalSignature -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -KeyExportPolicy NonExportable -CertStoreLocation 'Cert:\CurrentUser\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}') -NotAfter (Get-Date).AddDays(30)
           $signtool = Join-Path $makeappx.Directory.FullName 'signtool.exe'
           if (!(Test-Path $signtool)) { throw 'SignTool missing' }
-          $pkg = 'dist\amlet3D_PL_Finder_TEST_1.5.0.0_x64.msix'
+          $pkg = 'dist\amlet3D_PL_Finder_TEST_1.5.1.0_x64.msix'
           try {
             & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint /s My $pkg
             if ($LASTEXITCODE -ne 0) { throw 'Signing failed' }
@@ -60,10 +60,10 @@ jobs:
             Remove-Item "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
             Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
           }
-          & $makeappx.FullName unpack /p dist\amlet3D_PL_Finder_TEST_1.5.0.0_x64.msix /d verify /o
+          & $makeappx.FullName unpack /p dist\amlet3D_PL_Finder_TEST_1.5.1.0_x64.msix /d verify /o
           if ($LASTEXITCODE -ne 0) { throw 'MSIX unpack verification failed' }
           [xml]$manifest = Get-Content verify\AppxManifest.xml -Raw
-          if ($manifest.Package.Identity.Name -cne 'amlet3D.PLFinder.LocalTest' -or $manifest.Package.Identity.Publisher -cne 'CN=amlet3D PL Finder Local Test' -or $manifest.Package.Identity.Version -ne '1.5.0.0') { throw 'Identity mismatch' }
+          if ($manifest.Package.Identity.Name -cne 'amlet3D.PLFinder.LocalTest' -or $manifest.Package.Identity.Publisher -cne 'CN=amlet3D PL Finder Local Test' -or $manifest.Package.Identity.Version -ne '1.5.1.0') { throw 'Identity mismatch' }
           if ((Get-FileHash package\PLFinder.exe).Hash -ne (Get-FileHash verify\PLFinder.exe).Hash) { throw 'EXE hash mismatch' }
           Get-FileHash dist\*.msix -Algorithm SHA256 | Format-List | Out-File dist\SHA256.txt
           Get-FileHash dist\*.cer -Algorithm SHA256 | Format-List | Out-File dist\SHA256.txt -Append
@@ -78,6 +78,6 @@ jobs:
           '@ | Out-File dist\README_TEST.txt -Encoding utf8
       - uses: actions/upload-artifact@v4
         with:
-          name: amlet3D_PL_Finder_LOCAL_TEST_1.5.0.0
+          name: amlet3D_PL_Finder_LOCAL_TEST_1.5.1.0
           path: dist/
           if-no-files-found: error
