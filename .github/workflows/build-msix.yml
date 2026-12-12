@@ -1,7 +1,7 @@
-name: Build Store MSIX
+name: Build V1.5 FINAL Store MSIX
 on:
   push:
-    branches: [v1.4-msix]
+    branches: [v1.5-store]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,24 +19,29 @@ jobs:
           $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:package/PLFinder.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll PLFinder.cs
           if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
+          # Regression gate: do not package a failing release.
+          & $csc /nologo /target:exe /platform:x64 /codepage:65001 /main:AlphaTests /out:AlphaTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll PLFinder.cs .\tests\AlphaTests.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
+          & .\AlphaTests.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Regression tests failed' }
           & .\store\GenerateAssets.ps1
           Copy-Item store\Assets package\Assets -Recurse
           Copy-Item store\AppxManifest.xml package\AppxManifest.xml
           $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
           $makeappx = Get-ChildItem $sdk -Filter makeappx.exe -Recurse | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object { try { [version]$_.Directory.Parent.Name } catch { [version]'0.0' } } -Descending | Select-Object -First 1
           if (!$makeappx) { throw 'Windows SDK MakeAppx not found' }
-          & $makeappx.FullName pack /d package /p dist\amlet3D_PL_Finder_1.4.0.0_x64.msix /o
+          & $makeappx.FullName pack /d package /p dist\amlet3D_PL_Finder_1.5.1.0_x64.msix /o
           if ($LASTEXITCODE -ne 0) { throw 'MSIX packing failed' }
           # The Store signs the submitted package. Do not generate a self-signed certificate.
-          & $makeappx.FullName unpack /p dist\amlet3D_PL_Finder_1.4.0.0_x64.msix /d verify /o
+          & $makeappx.FullName unpack /p dist\amlet3D_PL_Finder_1.5.1.0_x64.msix /d verify /o
           if ($LASTEXITCODE -ne 0) { throw 'MSIX unpack verification failed' }
           [xml]$manifest = Get-Content verify\AppxManifest.xml -Raw
-          if ($manifest.Package.Identity.Name -cne 'amlet3D.amlet3DPLFinder' -or $manifest.Package.Identity.Publisher -cne 'CN=AEA5C912-8C4A-407B-81D4-8F68C81DBA3F' -or $manifest.Package.Identity.Version -ne '1.4.0.0') { throw 'Identity mismatch' }
+          if ($manifest.Package.Identity.Name -cne 'amlet3D.amlet3DPLFinder' -or $manifest.Package.Identity.Publisher -cne 'CN=AEA5C912-8C4A-407B-81D4-8F68C81DBA3F' -or $manifest.Package.Identity.Version -ne '1.5.1.0') { throw 'Identity mismatch' }
           if ((Get-FileHash package\PLFinder.exe).Hash -ne (Get-FileHash verify\PLFinder.exe).Hash) { throw 'EXE hash mismatch' }
           Get-FileHash dist\*.msix -Algorithm SHA256 | Format-List | Out-File dist\SHA256.txt
           Copy-Item store\PRIVACY.md,store\STORE_LISTING.md dist
       - uses: actions/upload-artifact@v4
         with:
-          name: amlet3D_PL_Finder_MSIX_1.4.0.0
+          name: amlet3D_PL_Finder_MSIX_1.5.1.0
           path: dist/
           if-no-files-found: error
