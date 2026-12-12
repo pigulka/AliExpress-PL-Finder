@@ -1,26 +1,15 @@
-# Microsoft Store — materiały zgłoszeniowe
+# Microsoft Store – V1.6 (FINAL submission materials; not submitted)
+## Polski
+amlet3D PL Finder – niezależne, bezpłatne narzędzie do wyszukiwania produktów na AliExpress. Wybierz kraj magazynu, UE lub wszystkie, doprecyzuj frazę w Smart Search, użyj dodatkowych filtrów i sortowania. Zapisuj ulubione i historię lokalnie. Interfejs PL/EN, pięć neutralnych motywów i własne kolory RGB. Bez konta, reklam w aplikacji ani telemetrii. Wyniki otwierają się w przeglądarce; AliExpress może ignorować filtry. Sprawdź ofertę.
+## English
+amlet3D PL Finder is a free independent Windows utility for searching products on AliExpress. Choose a warehouse country, EU or all, refine your query with Smart Search, and use optional filters and sorting. Save favorites and history locally. Polish and English interface, five neutral themes and custom RGB colors. No account, in-app ads or telemetry. Results open in your browser; AliExpress may ignore filters. Check the listing.
+## What's new / Co nowego
+Smart Search; PL/EN; Elite and 4+ rating filters; personal themes; stability improvements.
+## Certification
+Existing desktop utility, no new privileges or external services. runFullTrust required for WinForms, local data and browser launch. Production identity unchanged. Submission requires explicit approval.
 
-Nazwa: amlet3D PL Finder
-Kategoria proponowana: Narzędzia i programy użytkowe
-Cena: bezpłatna
-Język aplikacji: polski
+## Testy recenzenta / Reviewer tests
 
-## Opis
-Kompaktowe narzędzie Windows ułatwiające wyszukiwanie produktów na AliExpress z wybranym krajem magazynu. Wpisz frazę, wybierz kraj lub Unię Europejską i otwórz wyniki w domyślnej przeglądarce. Rozwiń dodatkowe filtry: Szybko i za darmo, Choice, Darmowa dostawa, Zniżka i Supercena. Sortuj według ceny lub liczby zamówień. Zachowuj ulubione zapytania, wracaj do 50 ostatnich wyszukiwań i przypnij okno nad innymi aplikacjami.
-
-Aplikacja nie wymaga konta ani uprawnień administratora. Historia, ulubione i ostatnie ustawienia filtrów zapisywane są lokalnie. AliExpress może ignorować filtry; rzeczywisty kraj wysyłki należy sprawdzić w ofercie. Narzędzie jest niezależne i nie jest oficjalną aplikacją AliExpress.
-
-## Co nowego w wersji 1.5
-- Wysyłka z Unii Europejskiej i rozszerzona lista krajów.
-- Rozwijany panel pięciu dodatkowych filtrów oraz licznik aktywnych filtrów.
-- Sortowanie według ceny i liczby zamówień.
-- Zapamiętywanie ostatnich ustawień oraz filtrów w historii i ulubionych.
-- Resetowanie filtrów.
-
-## Uzasadnienie runFullTrust (dla certyfikacji)
-The app is a conventional .NET Framework Windows Forms desktop application. It needs full-trust desktop execution for its WinForms window, always-on-top behavior, local JSON file storage and opening HTTPS search links in the user's default browser. It runs as a standard user and does not request elevation, install drivers or services, or execute downloaded code.
-
-## Testy dla recenzenta
 1. Uruchom aplikację bez konta.
 2. Wpisz ESP32, wybierz Polska i kliknij Szukaj na AliExpress.
 3. Sprawdź otwarcie domyślnej przeglądarki.
@@ -33,5 +22,5 @@ The app is a conventional .NET Framework Windows Forms desktop application. It n
 
 Uwaga: aplikacja wymaga internetu jedynie do wyświetlenia wyników w przeglądarce. Nie gwarantuje prawidłowego filtrowania po stronie AliExpress.
 
-## Certification notes (English)
-Update to the existing Store app. No new privileges or external services. Test EU warehouse, combined filters and price sorting in the default browser; save and restore favorites and history; restart to verify local preferences. AliExpress controls actual filtering and may ignore parameters.
+
+10. Open Settings (gear), select English, choose a theme, apply, restart and verify preferences. Enable Smart Search and select a product type; check the search preview and browser URL. Test Elite and 4+ rating filters. No price range filter.

@@ -15,8 +15,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("amlet3D PL Finder")]
 [assembly: AssemblyCompany("amlet3D")]
 [assembly: AssemblyProduct("amlet3D PL Finder")]
-[assembly: AssemblyVersion("1.6.0.6")]
-[assembly: AssemblyFileVersion("1.6.0.6")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 namespace Amlet3D {
     // Zachowanie nazw pól zapewnia zgodność z JSON z wersji PowerShell.
@@ -293,7 +293,7 @@ namespace Amlet3D {
         // Testy używają wyłącznie tymczasowego pliku, nigdy danych użytkownika.
         internal Finder(string dataFile, bool testMode) {
             this.file = dataFile; this.testMode = testMode;
-            Text = "amlet3D PL Finder 1.6 RC2";
+            Text = "amlet3D PL Finder 1.6";
             Font = new Font("Segoe UI", 10);
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;

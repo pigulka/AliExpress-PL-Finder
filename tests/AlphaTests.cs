@@ -134,7 +134,11 @@ internal static class AlphaTests {
   var v16=json.Deserialize<SearchData>(json.Serialize(v15));
   Eq(SearchUrl.Build(v15.history[0]),SearchUrl.Build(v16.history[0]));
   Eq("RS232",v16.favorites[0].term);
+#if STORE_RELEASE
+  Eq(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"amlet3D","PLFinder","searches.json"),Finder.DataPath());
+#else
   Eq("True",Finder.DataPath().EndsWith(System.IO.Path.Combine("PLFinder_RC16","searches.json")).ToString());
+#endif
   string rc2dir=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
   try {
    Directory.CreateDirectory(rc2dir);
@@ -162,6 +166,25 @@ internal static class AlphaTests {
     Eq("{broken",File.ReadAllText(rc2file));
    }
   } finally { Directory.Delete(rc2dir,true); }
-  Console.WriteLine("PASS: baseline 85 checks plus 12 RC2 settings checks");
+  string migrationDir=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+  try {
+   Directory.CreateDirectory(migrationDir);
+   string migrationFile=Path.Combine(migrationDir,"searches.json");
+   string legacyJson="{\"settings\":{\"code\":\"EU\",\"fast\":true,\"sort\":\"price_asc\"},\"history\":[{\"term\":\"ESP32\",\"code\":\"PL\",\"choice\":true}],\"favorites\":[{\"term\":\"RS232\",\"code\":\"EU\"}]}";
+   File.WriteAllText(migrationFile,legacyJson);
+   using(var form=new Finder(migrationFile,true)) {
+    form.LoadData(); form.ApplyFilters(v15.settings);
+    Eq("True",form.CommitSettings("en",Themes.Preset("classic")).ToString());
+    Eq(legacyJson,File.ReadAllText(migrationFile+".bak"));
+    var migrated=json.Deserialize<SearchData>(File.ReadAllText(migrationFile));
+    Eq("ESP32",migrated.history[0].term);
+    Eq("RS232",migrated.favorites[0].term);
+    Eq("EU",migrated.settings.code);
+    Eq("True",migrated.settings.fast.ToString());
+    Eq("price_asc",migrated.settings.sort);
+    Eq("classic",migrated.theme.id);
+   }
+  } finally { Directory.Delete(migrationDir,true); }
+  Console.WriteLine("PASS: baseline 97 checks plus 8 final migration checks");
  }
 }
