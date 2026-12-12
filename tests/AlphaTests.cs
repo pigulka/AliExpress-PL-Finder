@@ -38,6 +38,19 @@ internal static class AlphaTests {
   Eq(SearchUrl.Build(smart),SearchUrl.Build(json.Deserialize<SearchEntry>(json.Serialize(smart))));
   Eq("False",legacy.smart.ToString());
   Eq("ESP32 display module",SmartSearch.Build(new SearchEntry {term="ESP32 display",smart=true,kind="display module"}));
-  Console.WriteLine("PASS: existing V1.5 regression checks and 11 Smart Search checks");
+  Eq("pl",UiLanguage.Resolve(null,"pl"));
+  Eq("en",UiLanguage.Resolve(null,"de"));
+  Eq("en",UiLanguage.Resolve("en","pl"));
+  Eq("pl",UiLanguage.Resolve("pl","en"));
+  Eq("en",UiLanguage.Resolve("invalid","en"));
+  Eq("Poland",UiLanguage.Translate("Polska","en"));
+  Eq("Polska",UiLanguage.Translate("Polska","pl"));
+  Eq("Development board",UiLanguage.Translate("Płytka deweloperska","en"));
+  Eq("ESP32-S3",UiLanguage.Translate("ESP32-S3","en"));
+  Eq(null,old.language);
+  old.language="en";
+  Eq("en",json.Deserialize<SearchData>(json.Serialize(old)).language);
+  Eq(SearchUrl.Build(smart),SearchUrl.Build(json.Deserialize<SearchEntry>(json.Serialize(smart))));
+  Console.WriteLine("PASS: 20 baseline, 11 Smart Search and 12 language checks");
  }
 }

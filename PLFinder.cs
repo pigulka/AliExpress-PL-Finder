@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -14,8 +15,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("amlet3D PL Finder")]
 [assembly: AssemblyCompany("amlet3D")]
 [assembly: AssemblyProduct("amlet3D PL Finder")]
-[assembly: AssemblyVersion("1.6.0.0")]
-[assembly: AssemblyFileVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.6.0.1")]
+[assembly: AssemblyFileVersion("1.6.0.1")]
 
 namespace Amlet3D {
     // Zachowanie nazw pól zapewnia zgodność z JSON z wersji PowerShell.
@@ -36,11 +37,90 @@ namespace Amlet3D {
     public sealed class SearchData {
         // Ustawienia ostatniej sesji; starszy JSON nie musi zawierać tego pola.
         public SearchEntry settings { get; set; }
+        public string language { get; set; }
         public List<SearchEntry> history { get; set; }
         public List<SearchEntry> favorites { get; set; }
         public SearchData() { history = new List<SearchEntry>(); favorites = new List<SearchEntry>(); }
     }
     // Lokalny katalog: stabilne klucze niezależne od etykiet interfejsu.
+    // Słownik interfejsu; klucze wyszukiwania pozostają niezależne od języka.
+    internal static class UiLanguage {
+        static readonly Dictionary<string,string> English = new Dictionary<string,string>(StringComparer.Ordinal) {
+            { "Na wierzchu", "Always on top" },
+            { "Szukany produkt", "Search product" },
+            { "Włącz precyzyjne wyszukiwanie", "Enable precise search" },
+            { "Rodzaj produktu", "Product type" },
+            { "Dodatkowe wymagania", "Additional requirements" },
+            { "Podgląd frazy", "Search preview" },
+            { "Magazyn wysyłkowy", "Ship from" },
+            { "Szybko i za darmo", "Fast & free" },
+            { "Choice", "Choice" },
+            { "Darmowa dostawa", "Free shipping" },
+            { "Zniżka", "Discount" },
+            { "Supercena", "Super deals" },
+            { "Sortowanie", "Sort by" },
+            { "Najlepsze dopasowanie", "Best match" },
+            { "Cena rosnąco", "Price ascending" },
+            { "Cena malejąco", "Price descending" },
+            { "Liczba zamówień", "Orders" },
+            { "Resetuj", "Reset" },
+            { "Szukaj na AliExpress", "Search on AliExpress" },
+            { "★ Zapisz", "★ Save" },
+            { "Ulubione", "Favorites" },
+            { "Historia", "History" },
+            { "Dodatkowe filtry", "Additional filters" },
+            { "Niezależna aplikacja. AliExpress może\npominąć filtry. Sprawdź ofertę.", "Independent app. AliExpress may ignore\nfilters. Check the listing." },
+            { "Pusty plik danych.", "Empty data file." },
+            { "Nie można odczytać danych. Zapis wyłączony do następnego uruchomienia.\n", "Cannot read data. Saving disabled until restart.\n" },
+            { "Zapis wyłączony: nie udało się odczytać poprzednich danych.", "Saving disabled: previous data could not be read." },
+            { "Błąd zapisu: ", "Save error: " },
+            { "Ulubione wyszukiwania", "Favorite searches" },
+            { "Historia wyszukiwania", "Search history" },
+            { "Szybko", "Fast" },
+            { "Dostawa", "Shipping" },
+            { "Cena ↑", "Price ↑" },
+            { "Cena ↓", "Price ↓" },
+            { "Zamówienia", "Orders" },
+            { "Wczytaj", "Load" },
+            { "Usuń wpis", "Delete" },
+            { "Zamknij", "Close" },
+            { "Polska", "Poland" },
+            { "Czechy", "Czechia" },
+            { "Niemcy", "Germany" },
+            { "Słowacja", "Slovakia" },
+            { "Hiszpania", "Spain" },
+            { "Francja", "France" },
+            { "Włochy", "Italy" },
+            { "Unia Europejska", "European Union" },
+            { "Belgia", "Belgium" },
+            { "Wielka Brytania", "United Kingdom" },
+            { "Turcja", "Türkiye" },
+            { "Chiny", "China" },
+            { "Wszystkie", "All" },
+            { "Dowolny", "Any" },
+            { "Płytka deweloperska", "Development board" },
+            { "Moduł elektroniczny", "Electronic module" },
+            { "Płytka PCB bez elementów", "Bare PCB" },
+            { "Układ scalony", "Integrated circuit" },
+            { "Płytka rozszerzeń", "Expansion board" },
+            { "Wyświetlacz", "Display" },
+            { "Obudowa", "Enclosure" },
+            { "Zestaw", "Kit" },
+            { "Złącze", "Connector" },
+            { "Czujnik", "Sensor" },
+            { "Adapter", "Adapter" },
+            { "Smart Search", "Smart Search" },
+            { " (ON)", " (ON)" }
+        };
+        internal static string Resolve(string saved, string windowsLanguage) {
+            if (saved == "pl" || saved == "en") return saved;
+            return String.Equals(windowsLanguage, "pl", StringComparison.OrdinalIgnoreCase) ? "pl" : "en";
+        }
+        internal static string Translate(string key, string language) {
+            string value;
+            return language == "en" && English.TryGetValue(key, out value) ? value : key;
+        }
+    }
     internal static class SmartSearch {
         internal static readonly string[] Names = { "Dowolny", "Płytka deweloperska", "Moduł elektroniczny", "Płytka PCB bez elementów", "Układ scalony", "Płytka rozszerzeń", "Wyświetlacz", "Obudowa", "Zestaw", "Złącze", "Czujnik", "Adapter" };
         internal static readonly string[] Kinds = { "", "development board", "module", "bare PCB", "chip", "expansion board", "display module", "enclosure", "starter kit", "connector", "sensor", "adapter" };
@@ -105,6 +185,10 @@ namespace Amlet3D {
         static readonly string[] Codes = { "PL", "CZ", "DE", "SK", "ES", "FR", "IT", "EU", "BE", "UK", "TR", "CN", "" };
         static readonly Color Orange = ColorTranslator.FromHtml("#176B91"), Dark = ColorTranslator.FromHtml("#151D26"), Field = ColorTranslator.FromHtml("#263544");
         readonly TextBox query;
+        readonly ComboBox languagePicker;
+        readonly Dictionary<Control,string> captions = new Dictionary<Control,string>();
+        string language = UiLanguage.Resolve(null, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName);
+        bool applyingLanguage;
         readonly TextBox requirements, preview;
         readonly ComboBox kind;
         readonly Panel smartPanel;
@@ -128,7 +212,7 @@ namespace Amlet3D {
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
         public Finder() {
-            Text = "amlet3D PL Finder 1.6 ALPHA 1";
+            Text = "amlet3D PL Finder 1.6 ALPHA 2";
             Font = new Font("Segoe UI", 10);
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -143,24 +227,29 @@ namespace Amlet3D {
             logo.Font = new Font("Segoe UI", 11, FontStyle.Bold); logo.BackColor = ColorTranslator.FromHtml("#124B68");
             logo.ForeColor = Color.White; logo.TextAlign = ContentAlignment.MiddleCenter;
             CheckBox pin = Put(new CheckBox(), "Na wierzchu", 12, 43, 200, 24);
+            captions[pin] = pin.Text;
             pin.Checked = true; pin.CheckedChanged += delegate { TopMost = pin.Checked; };
+            languagePicker = Put(new ComboBox(), "", 220, 43, 108, 25);
+            languagePicker.DropDownStyle = ComboBoxStyle.DropDownList;
+            languagePicker.Items.AddRange(new[] { "PL – Polski", "EN – English" });
+            languagePicker.AccessibleName = "PL / EN";
             Put(new Label(), "Szukany produkt", 12, 75, 310, 20);
             query = Put(new TextBox(), "", 12, 98, 316, 28); query.BackColor = Field; query.ForeColor = ForeColor;
             smartToggle = MakeButton("Smart Search  ▼", 12, 135, 316, 29, Field);
             smartPanel = new Panel { BackColor = Field };
             smartPanel.SetBounds(12, 169, 316, 169); Controls.Add(smartPanel);
             smartEnabled = new CheckBox { Text = "Włącz precyzyjne wyszukiwanie", ForeColor = ForeColor };
-            smartEnabled.SetBounds(8, 4, 300, 24); smartPanel.Controls.Add(smartEnabled);
+            smartEnabled.SetBounds(8, 4, 300, 24); smartPanel.Controls.Add(smartEnabled); captions[smartEnabled] = smartEnabled.Text;
             var kindLabel = new Label { Text = "Rodzaj produktu", ForeColor = ForeColor };
-            kindLabel.SetBounds(8, 31, 300, 20); smartPanel.Controls.Add(kindLabel);
+            kindLabel.SetBounds(8, 31, 300, 20); smartPanel.Controls.Add(kindLabel); captions[kindLabel] = kindLabel.Text;
             kind = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             kind.SetBounds(8, 53, 300, 28); kind.Items.AddRange(SmartSearch.Names); kind.SelectedIndex = 0; smartPanel.Controls.Add(kind);
             var reqLabel = new Label { Text = "Dodatkowe wymagania", ForeColor = ForeColor };
-            reqLabel.SetBounds(8, 84, 300, 20); smartPanel.Controls.Add(reqLabel);
+            reqLabel.SetBounds(8, 84, 300, 20); smartPanel.Controls.Add(reqLabel); captions[reqLabel] = reqLabel.Text;
             requirements = new TextBox { BackColor = Dark, ForeColor = ForeColor };
             requirements.SetBounds(8, 105, 300, 25); smartPanel.Controls.Add(requirements);
             var previewLabel = new Label { Text = "Podgląd frazy", ForeColor = ForeColor };
-            previewLabel.SetBounds(8, 132, 300, 18); smartPanel.Controls.Add(previewLabel);
+            previewLabel.SetBounds(8, 132, 300, 18); smartPanel.Controls.Add(previewLabel); captions[previewLabel] = previewLabel.Text;
             preview = new TextBox { ReadOnly = true, BackColor = Dark, ForeColor = ForeColor, TabStop = false };
             preview.SetBounds(8, 151, 300, 25); smartPanel.Controls.Add(preview);
             smartPanel.Height = 184;
@@ -177,12 +266,12 @@ namespace Amlet3D {
             discount = Filter("Zniżka", 179, 33, 127);
             superprice = Filter("Supercena", 8, 60, 166);
             Label sortLabel = new Label { Text = "Sortowanie", ForeColor = ForeColor };
-            sortLabel.SetBounds(8, 87, 110, 22); advanced.Controls.Add(sortLabel);
+            sortLabel.SetBounds(8, 87, 110, 22); advanced.Controls.Add(sortLabel); captions[sortLabel] = sortLabel.Text;
             sort = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             sort.Items.AddRange(new[] { "Najlepsze dopasowanie", "Cena rosnąco", "Cena malejąco", "Liczba zamówień" });
             sort.SelectedIndex = 0; sort.SetBounds(8, 110, 192, 28); advanced.Controls.Add(sort);
             Button reset = new Button { Text = "Resetuj", FlatStyle = FlatStyle.Flat, ForeColor = ForeColor, BackColor = Dark };
-            reset.SetBounds(208, 110, 100, 28); advanced.Controls.Add(reset);
+            reset.SetBounds(208, 110, 100, 28); advanced.Controls.Add(reset); captions[reset] = reset.Text;
             reset.Click += delegate { fast.Checked = choice.Checked = free.Checked = discount.Checked = superprice.Checked = false; sort.SelectedIndex = 0; country.SelectedIndex = 0; };
             search = MakeButton("Szukaj na AliExpress", 12, 230, 316, 36, Orange);
             search.Click += delegate { Search(); }; AcceptButton = search;
@@ -192,6 +281,7 @@ namespace Amlet3D {
             actions[2].Click += delegate { ShowSaved(false); };
             note = Put(new Label(), "Niezależna aplikacja. AliExpress może\n pominąć filtry. Sprawdź ofertę.".Replace("\n ", "\n"), 12, 314, 316, 43);
             note.ForeColor = Color.Silver;
+            captions[note] = note.Text;
             foreach (CheckBox c in new[] { fast, choice, free, discount, superprice }) c.CheckedChanged += delegate { UpdateFilterCount(); };
             sort.SelectedIndexChanged += delegate { UpdateFilterCount(); };
             smartToggle.Click += delegate { SetSmartExpanded(!smartExpanded); };
@@ -199,18 +289,50 @@ namespace Amlet3D {
             kind.SelectedIndexChanged += delegate { UpdateSmart(); };
             requirements.TextChanged += delegate { UpdateSmart(); };
             query.TextChanged += delegate { UpdateSmart(); };
+            languagePicker.SelectedIndexChanged += delegate {
+                if (applyingLanguage || languagePicker.SelectedIndex < 0) return;
+                ApplyLanguage(languagePicker.SelectedIndex == 0 ? "pl" : "en");
+                data.language = language;
+                if (storageReadable) { data.settings = ReadFilters(); SaveData(); }
+            };
+            ApplyLanguage(language);
             SetSmartExpanded(false);
-            FormClosing += delegate { if (storageReadable) { data.settings = ReadFilters(); SaveData(); } };
+            FormClosing += delegate { if (storageReadable) { data.settings = ReadFilters(); data.language = language; SaveData(); } };
             Shown += delegate { SetExpanded(expanded); int orange = 0x00916B17, white = 0x00FFFFFF;
                 try { DwmSetWindowAttribute(Handle, 35, ref orange, 4); DwmSetWindowAttribute(Handle, 36, ref white, 4); } catch (Exception) { }
-                LoadData(); if (data.settings != null) ApplyFilters(data.settings); query.Focus();
+                LoadData(); ApplyLanguage(UiLanguage.Resolve(data.language, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName)); if (data.settings != null) ApplyFilters(data.settings); query.Focus();
             };
         }
         CheckBox Filter(string title, int x, int y, int width) {
             var c = new CheckBox { Text = title, ForeColor = ForeColor };
-            c.SetBounds(x, y, width, 25); advanced.Controls.Add(c); return c;
+            c.SetBounds(x, y, width, 25); advanced.Controls.Add(c); captions[c] = title; return c;
         }
         // Używamy aktualnych wymiarów kontrolek, także po skalowaniu DPI.
+        string T(string key) { return UiLanguage.Translate(key, language); }
+        // Zmieniamy wyłącznie etykiety, zachowując indeksy odpowiadające stabilnym kodom.
+        void TranslateItems(ComboBox combo, string[] keys) {
+            int index = Math.Max(0, combo.SelectedIndex);
+            combo.BeginUpdate();
+            try {
+                combo.Items.Clear();
+                combo.Items.AddRange(keys.Select(k => T(k)).ToArray());
+                combo.SelectedIndex = index;
+            } finally { combo.EndUpdate(); }
+        }
+        void ApplyLanguage(string value) {
+            applyingLanguage = true;
+            SuspendLayout();
+            try {
+                language = value;
+                languagePicker.SelectedIndex = language == "pl" ? 0 : 1;
+                foreach (var pair in captions) pair.Key.Text = T(pair.Value);
+                TranslateItems(country, Names);
+                TranslateItems(kind, SmartSearch.Names);
+                TranslateItems(sort, new[] { "Najlepsze dopasowanie", "Cena rosnąco", "Cena malejąco", "Liczba zamówień" });
+                UpdateSmart();
+                UpdateFilterCount();
+            } finally { applyingLanguage = false; ResumeLayout(); }
+        }
         void UpdateSmart() {
             kind.Enabled = requirements.Enabled = smartEnabled.Checked;
             preview.Text = SmartSearch.Build(new SearchEntry { term = query.Text.Trim(), smart = smartEnabled.Checked, kind = SmartSearch.Kinds[Math.Max(0, kind.SelectedIndex)], requirements = requirements.Text });
@@ -244,7 +366,7 @@ namespace Amlet3D {
         }
         void UpdateFilterCount() {
             int count = CountFilters(ReadFilters());
-            toggle.Text = "Dodatkowe filtry" + (count > 0 ? " (" + count + ")" : "") + (expanded ? "  ▲" : "  ▼");
+            toggle.Text = T("Dodatkowe filtry") + (count > 0 ? " (" + count + ")" : "") + (expanded ? "  ▲" : "  ▼");
         }
         // Bez zapisywania wpisanego tekstu, dopóki użytkownik nie wyszuka lub nie zapisze.
         SearchEntry ReadFilters() {
@@ -262,7 +384,9 @@ namespace Amlet3D {
             UpdateFilterCount();
         }
         T Put<T>(T c, string text, int x, int y, int w, int h) where T : Control {
-            c.Text = text; c.SetBounds(x,y,w,h); Controls.Add(c); return c;
+            c.Text = text; c.SetBounds(x,y,w,h); Controls.Add(c);
+            if ((c is Label || c is Button || c is CheckBox) && text.Length > 0) captions[c] = text;
+            return c;
         }
         Button MakeButton(string text, int x, int y, int w, int h, Color background) {
             Button b = Put(new Button(), text,x,y,w,h); b.FlatStyle = FlatStyle.Flat; b.BackColor = background; b.ForeColor = Color.WhiteSmoke; return b;
@@ -275,16 +399,16 @@ namespace Amlet3D {
             if (!File.Exists(file)) return;
             try {
                 data = json.Deserialize<SearchData>(File.ReadAllText(file, Encoding.UTF8));
-                if (data == null) throw new InvalidDataException("Pusty plik danych.");
+                if (data == null) throw new InvalidDataException(T("Pusty plik danych."));
                 data.history = Clean(data.history).Take(50).ToList(); data.favorites = Clean(data.favorites);
             } catch (Exception ex) {
                 // Nie nadpisuj uszkodzonego lub niedostępnego pliku.
                 data = new SearchData(); storageReadable = false;
-                Error("Nie można odczytać danych. Zapis wyłączony do następnego uruchomienia.\n" + ex.Message);
+                Error(T("Nie można odczytać danych. Zapis wyłączony do następnego uruchomienia.\n") + ex.Message);
             }
         }
         bool SaveData() {
-            if (!storageReadable) { Error("Zapis wyłączony: nie udało się odczytać poprzednich danych."); return false; }
+            if (!storageReadable) { Error(T("Zapis wyłączony: nie udało się odczytać poprzednich danych.")); return false; }
             string tmp = Path.Combine(Path.GetDirectoryName(file), "searches." + Guid.NewGuid().ToString("N") + ".tmp");
             try {
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
@@ -292,7 +416,7 @@ namespace Amlet3D {
                 // Atomowa zamiana, z zachowaniem kopii poprzedniego pliku.
                 if (File.Exists(file)) File.Replace(tmp, file, file + ".bak"); else File.Move(tmp, file);
                 return true;
-            } catch (Exception ex) { Error("Błąd zapisu: " + ex.Message); return false; }
+            } catch (Exception ex) { Error(T("Błąd zapisu: ") + ex.Message); return false; }
             finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch (Exception) { } }
         }
         SearchEntry Current() {
@@ -322,7 +446,7 @@ namespace Amlet3D {
         void ShowSaved(bool favorite) {
             var items = favorite ? data.favorites : data.history;
             using (Form dlg = new Form()) {
-                dlg.Text = favorite ? "Ulubione wyszukiwania" : "Historia wyszukiwania";
+                dlg.Text = favorite ? T("Ulubione wyszukiwania") : T("Historia wyszukiwania");
                 dlg.Font = Font; dlg.AutoScaleDimensions = new SizeF(96,96); dlg.AutoScaleMode = AutoScaleMode.Dpi;
                 dlg.ClientSize = new Size(340,280); dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog; dlg.MaximizeBox = false; dlg.MinimizeBox = false;
@@ -331,15 +455,15 @@ namespace Amlet3D {
                 list.SetBounds(10,10,320,215); dlg.Controls.Add(list);
                 foreach (var e in items) {
                     var tags = new List<string>();
-                    if (e.fast) tags.Add("Szybko"); if (e.choice) tags.Add("Choice"); if (e.free) tags.Add("Dostawa"); if (e.discount) tags.Add("Zniżka"); if (e.superprice) tags.Add("Supercena");
+                    if (e.fast) tags.Add(T("Szybko")); if (e.choice) tags.Add(T("Choice")); if (e.free) tags.Add(T("Dostawa")); if (e.discount) tags.Add(T("Zniżka")); if (e.superprice) tags.Add(T("Supercena"));
                     string order = SearchUrl.NormalizeSort(e.sort);
-                    if (order.Length > 0) tags.Add(order == "price_asc" ? "Cena ↑" : order == "price_desc" ? "Cena ↓" : "Zamówienia");
+                    if (order.Length > 0) tags.Add(order == "price_asc" ? T("Cena ↑") : order == "price_desc" ? T("Cena ↓") : T("Zamówienia"));
                     list.Items.Add("[" + (e.code.Length == 0 ? "ALL" : e.code) + "] " + SmartSearch.Build(e) + (tags.Count == 0 ? "" : " | " + String.Join(", ", tags)));
                 }
                 list.HorizontalScrollbar = true;
-                Button load = DialogButton(dlg,"Wczytaj",10,DialogResult.OK);
-                Button del = DialogButton(dlg,"Usuń wpis",120,DialogResult.Abort);
-                Button cancel = DialogButton(dlg,"Zamknij",230,DialogResult.Cancel);
+                Button load = DialogButton(dlg,T("Wczytaj"),10,DialogResult.OK);
+                Button del = DialogButton(dlg,T("Usuń wpis"),120,DialogResult.Abort);
+                Button cancel = DialogButton(dlg,T("Zamknij"),230,DialogResult.Cancel);
                 dlg.AcceptButton = load; dlg.CancelButton = cancel;
                 load.Enabled = del.Enabled = list.Items.Count > 0;
                 if (list.Items.Count > 0) list.SelectedIndex = 0;
