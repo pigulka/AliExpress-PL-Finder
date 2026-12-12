@@ -3,7 +3,7 @@
  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
  IgnorableNamespaces="uap rescap">
- <Identity Name="amlet3D.amlet3DPLFinder" Publisher="CN=AEA5C912-8C4A-407B-81D4-8F68C81DBA3F" Version="1.4.0.0" ProcessorArchitecture="x64"/>
+ <Identity Name="amlet3D.amlet3DPLFinder" Publisher="CN=AEA5C912-8C4A-407B-81D4-8F68C81DBA3F" Version="1.5.1.0" ProcessorArchitecture="x64"/>
  <Properties>
   <DisplayName>amlet3D PL Finder</DisplayName>
   <PublisherDisplayName>amlet3D</PublisherDisplayName>
