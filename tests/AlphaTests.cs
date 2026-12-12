@@ -17,6 +17,15 @@ internal static class AlphaTests {
   var saved=new SearchEntry {term="esp32",code="EU",fast=true,free=true,choice=true,discount=true,superprice=true,sort="price_desc"};
   Eq(SearchUrl.Build(saved),SearchUrl.Build(json.Deserialize<SearchEntry>(json.Serialize(saved))));
   Eq("https://pl.aliexpress.com/w/wholesale-a%26b%20%2F%20%C5%82.html?g=y&SearchText=a%26b%20%2F%20%C5%82",SearchUrl.Build(new SearchEntry{term="a&b / ł"}));
-  Console.WriteLine("PASS: 9 URL and JSON tests");
+  // Pełna struktura JSON V1.4, bez nowych pól.
+  var old=json.Deserialize<SearchData>("{\"history\":[{\"term\":\"RS232\",\"code\":\"PL\"}],\"favorites\":[{\"term\":\"ESP32\",\"code\":\"SK\"}]}");
+  if(old.settings!=null || old.history.Count!=1 || old.favorites.Count!=1 || old.history[0].fast || old.favorites[0].code!="SK") throw new Exception("Legacy data lost");
+  old.settings=saved;
+  var restored=json.Deserialize<SearchData>(json.Serialize(old));
+  Eq(SearchUrl.Build(saved),SearchUrl.Build(restored.settings));
+  Eq("RS232",restored.history[0].term); Eq("SK",restored.favorites[0].code);
+  Eq("6",Finder.CountFilters(saved).ToString()); Eq("0",Finder.CountFilters(legacy).ToString());
+  foreach(string code in new[]{"BE","UK","TR","CN"}) Eq(baseline+"&shpf_co="+code,SearchUrl.Build(new SearchEntry{term="esp32",code=code}));
+  Console.WriteLine("PASS: 20 URL, JSON, legacy and filter count checks");
  }
 }
