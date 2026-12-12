@@ -27,7 +27,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          Add-Type -AssemblyName System.Windows.Forms,System.Drawing,UIAutomationClient,UIAutomationTypes
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
           Add-Type @'
           using System;
           using System.Runtime.InteropServices;
@@ -48,6 +48,22 @@ jobs:
             [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int cx,int cy,uint flags);
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out RECT r);
             [StructLayout(LayoutKind.Sequential)] public struct RECT {public int Left,Top,Right,Bottom;}
+            public delegate bool EnumChildProc(IntPtr h, IntPtr param);
+            [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent,EnumChildProc callback,IntPtr param);
+            [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int max);
+            [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
+            public static bool Expand(IntPtr parent) {
+              IntPtr found=IntPtr.Zero;
+              EnumChildWindows(parent,delegate(IntPtr h,IntPtr unused){
+                var text=new System.Text.StringBuilder(256);
+                GetWindowText(h,text,text.Capacity);
+                if(text.ToString().StartsWith("Dodatkowe filtry",StringComparison.Ordinal)){found=h;return false;}
+                return true;
+              },IntPtr.Zero);
+              if(found==IntPtr.Zero)return false;
+              SendMessage(found,0x00F5,IntPtr.Zero,IntPtr.Zero);
+              return true;
+            }
             public static bool SetSize() {
               foreach (int width in new int[]{1920,1600,1366,1440}) {
                 for(int i=0;;i++) {
@@ -77,14 +93,13 @@ jobs:
             if($p.MainWindowHandle -eq 0){throw 'App window not found'}
             foreach($mode in @('compact','expanded')) {
             if($mode -eq 'expanded'){
-              $root=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-              $children=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
-              $button=$null
-              foreach($element in $children){if($element.Current.Name -like 'Dodatkowe filtry*' -and $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button){$button=$element;break}}
-              if(!$button){throw 'Filter toggle not found'}
-              $invoke=$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-              $invoke.Invoke()
+              $before=New-Object Display+RECT
+              if(-not [Display]::GetWindowRect($p.MainWindowHandle,[ref]$before)){throw 'Window bounds unavailable'}
+              if(-not [Display]::Expand($p.MainWindowHandle)){throw 'Native filter button not found'}
               Start-Sleep -Seconds 1
+              $after=New-Object Display+RECT
+              if(-not [Display]::GetWindowRect($p.MainWindowHandle,[ref]$after)){throw 'Window bounds unavailable'}
+              if(($after.Bottom-$after.Top)-le ($before.Bottom-$before.Top)+50){throw 'Filter panel did not expand'}
             }
             $r=New-Object Display+RECT
             if(-not [Display]::GetWindowRect($p.MainWindowHandle,[ref]$r)){throw 'Window bounds unavailable'}
